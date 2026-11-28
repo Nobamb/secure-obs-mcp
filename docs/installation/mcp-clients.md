@@ -4,7 +4,7 @@ These registration examples require a built and installed module. Verify the exa
 
 ## Enroll settings and credentials
 
-Use the release's separate local enrollment flow to register the dedicated OBS profile, scene collection, Windows target, capture folder and OBS credential. The preferred credential storage is Windows Credential Manager. A supported environment fallback reads `OBS_MCP_PASSWORD` supplied by the user to the local process. Avoid putting real credentials in client settings, command arguments, or chat.
+Use the implemented [local enrollment flow](../implementation/local-setup.md) for the dedicated policy and Windows target. Run `-I -m secure_obs_mcp.admin credential-set` yourself in a local terminal to register the masked credential in Windows Credential Manager. The candidate has no environment password fallback. Avoid putting real credentials in client settings, command arguments, or chat.
 
 ## Codex
 
