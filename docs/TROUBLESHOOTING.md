@@ -1,6 +1,6 @@
 # Troubleshooting
 
-This guide describes recovery for the proposed behavior. The project has no verified build yet. Use the recorded compatibility details of the version you are testing.
+This guide describes the local candidate's recovery contract. Fake-peer tests exercise selected failures; live OBS and client recovery remain unverified. See the [implementation evidence](implementation/README.md) and exact candidate OBS mapping before testing.
 
 ## Emergency stop
 

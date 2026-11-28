@@ -5,7 +5,7 @@
 | Version | Status | Security fixes |
 |---|---|---|
 | Released versions | None published | No released builds to patch |
-| Development branch | Design stage | Fixes are reviewed on the development branch |
+| Development branch | Local implementation candidate; live acceptance pending | Fixes require review before release |
 | 0.1.0-alpha.1 | Proposed first prerelease | Support scope will be stated in its release notes |
 
 Once releases exist, supported lines will be listed here with their end dates. A security fix will be prepared for each affected supported line where applicable. An out-of-support release may require upgrading to a supported version. [Release policy](docs/RELEASE.md)
