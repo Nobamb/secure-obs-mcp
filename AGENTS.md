@@ -4,13 +4,13 @@
 
 Secure OBS MCP is a Windows-first design for capturing approved application windows in OBS from a local MCP client. Use `docs/` for installation, API, security, and test plans. Use `init/` for implementation requirements and original design notes. GitHub issue and PR templates live in `.github/`. [Documentation index](docs/README.md) · [Development spec](init/development-spec/README.md) · [Design notes](init/README.md)
 
-The spec proposes `src/secure_obs_mcp/` for implementation and `tests/` for unit, fake-OBS integration, and manual checks. [Proposed module layout](init/development-spec/setup-and-structure.md)
+The implementation is in `src/secure_obs_mcp/`; `tests/` contains unit, fake-OBS integration and manual checks. [Implementation evidence](docs/implementation/README.md) · [Original module layout](init/development-spec/setup-and-structure.md)
 
 ## Development Commands
 
-This checkout contains design and documentation. Build, lint, server, and test commands are pending implementation. Run `git diff --check` to catch whitespace errors in tracked edits, and verify changed relative links and paths. Label planned and verified behavior explicitly.
+Use Python 3.14.5 x64 and the hash-locked development environment. Run `.\.venv\Scripts\python.exe -I scripts/check.py` to build/install the wheel, run unit/fake-OBS tests, lint and check tracked whitespace. Verify changed relative links and paths and label planned and verified behavior explicitly. [Development commands](docs/implementation/development.md)
 
-Once a verified build and hash-checked dependency lock are available, use a dedicated Windows virtual environment. The planned PowerShell entry point is `.\.venv\Scripts\python.exe -I -m secure_obs_mcp`. [Installation guide](docs/installation/README.md)
+Use a dedicated Windows virtual environment. The implemented stdio entry point is `.\.venv\Scripts\python.exe -I -m secure_obs_mcp`. Live OBS/client acceptance and signed release provenance are still pending. [Installation guide](docs/installation/README.md)
 
 ## Style and Naming
 
