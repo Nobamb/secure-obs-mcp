@@ -1,0 +1,257 @@
+import asyncio
+from contextlib import asynccontextmanager
+import time
+import threading
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+
+from secure_obs_mcp.consent import Approval, Consent, binding
+from secure_obs_mcp.errors import ObsError
+from secure_obs_mcp.obs_client import ObsClient
+from secure_obs_mcp.policy import RpcPolicy
+from secure_obs_mcp.recorder import Recorder
+
+from integration.fake_obs import FakeObs
+from integration.test_targets import enrolled_config
+
+
+class MemoryResults:
+    def __init__(self):
+        self.entries = {}
+
+    def get(self, session_id):
+        return self.entries.get(session_id)
+
+    def put(self, result):
+        self.entries[result["session_id"]] = result
+
+
+@asynccontextmanager
+async def recording_rig(*, late_event=False, missing_event=False):
+    async with FakeObs() as peer:
+        config = enrolled_config()
+        obs = ObsClient(RpcPolicy(config), lambda: peer.password)
+        state = {"generation": 1, "target_id": "test", "window": {"hwnd": 1}}
+        targets = Mock(outputs=AsyncMock(), verify=AsyncMock(return_value=state))
+        profile = Mock(verify=AsyncMock())
+        storage = Mock(snapshot_recordings=Mock(return_value=set()), free_bytes=Mock(return_value=2**32),
+                       finalize_mkv=AsyncMock(return_value=("recordings/synthetic.mkv", 123)))
+        now = [100.0]
+        results = MemoryResults()
+        recorder = Recorder(config, obs, targets, storage, profile, results, clock=lambda: now[0])
+
+        async def start(socket, data):
+            peer.active = True
+            if not missing_event:
+                if late_event:
+                    async def later():
+                        await asyncio.sleep(0.02)
+                        await peer.event(socket, "STARTED")
+                    asyncio.create_task(later())
+                else:
+                    await peer.event(socket, "STARTED")
+            return {}
+
+        async def stop(socket, data):
+            peer.active = False
+            path = "D:\\SyntheticCaptures\\recordings\\synthetic.mkv"
+            await peer.event(socket, "STOPPED", path)
+            return {"outputPath": path}
+
+        async def pause(socket, data):
+            peer.paused = True
+            await peer.event(socket, "PAUSED")
+            return {}
+
+        async def resume(socket, data):
+            peer.paused = False
+            await peer.event(socket, "RESUMED")
+            return {}
+
+        peer.responses.update(StartRecord=start, StopRecord=stop, PauseRecord=pause, ResumeRecord=resume)
+        with patch("secure_obs_mcp.obs_client.open_loopback", peer.dial):
+            await obs.connect()
+            args = {"target_id": "test", "duration_seconds": 10}
+            token = Approval(binding("obs_record_start", args, state), time.monotonic() + 10)
+            try:
+                yield recorder, peer, now, args, token, state
+            finally:
+                await recorder.close()
+                await obs.close()
+
+
+class RecorderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_shutdown_drains_pending_start_then_stops_owned_recording_T14(self):
+        async with recording_rig() as (recorder, peer, now, args, token, state):
+            received = asyncio.Event()
+            release = asyncio.Event()
+
+            async def delayed_start(socket, data):
+                received.set()
+                await release.wait()
+                peer.active = True
+                await peer.event(socket, "STARTED")
+                return {}
+
+            peer.responses["StartRecord"] = delayed_start
+            starting = asyncio.create_task(recorder.start(recorder.config.targets[0], args, token, state))
+            await asyncio.wait_for(received.wait(), 1)
+            closing = asyncio.create_task(recorder.close())
+            await asyncio.sleep(0.02)
+            release.set()
+            result = await starting
+            await closing
+            self.assertFalse(peer.active)
+            self.assertEqual(sum(r == "StopRecord" for r, _ in peer.calls), 1)
+            self.assertEqual(recorder.status(result["session_id"])["end_reason"], "SERVER_SHUTDOWN")
+
+    async def test_approval_worker_does_not_block_watchdog_T23(self):
+        async with recording_rig() as (recorder, peer, now, args, token, state):
+            started = await recorder.start(recorder.config.targets[0], args, token, state)
+            opened = threading.Event()
+
+            def wait_for_cancel(text, deadline, cancelled):
+                opened.set()
+                cancelled.wait(5)
+                return False
+
+            with patch("secure_obs_mcp.consent.local_dialog", side_effect=wait_for_cancel):
+                pending = asyncio.create_task(Consent().request("obs_screenshot", {"target_id": "test"},
+                    state, label="Synthetic", destination="synthetic-local-root"))
+                try:
+                    self.assertTrue(await asyncio.to_thread(opened.wait, 1))
+                    now[0] = 110
+                    await recorder.tick()
+                    await asyncio.sleep(0.05)
+                    self.assertEqual(recorder.status(started["session_id"])["end_reason"], "TIME_LIMIT")
+                finally:
+                    pending.cancel()
+                    with self.assertRaises(asyncio.CancelledError):
+                        await pending
+            self.assertFalse(any(r == "GetSourceScreenshot" for r, _ in peer.calls))
+
+    async def test_cancelled_caller_after_start_send_keeps_ownership_tracking_T14(self):
+        async with recording_rig() as (recorder, peer, now, args, token, state):
+            received = asyncio.Event()
+            release = asyncio.Event()
+
+            async def delayed_start(socket, data):
+                received.set()
+                await release.wait()
+                peer.active = True
+                await peer.event(socket, "STARTED")
+                return {}
+
+            peer.responses["StartRecord"] = delayed_start
+            pending = asyncio.create_task(recorder.start(recorder.config.targets[0], args, token, state))
+            await asyncio.wait_for(received.wait(), 1)
+            pending.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await pending
+            release.set()
+            await asyncio.sleep(0.05)
+            self.assertTrue(recorder.current.owned)
+            now[0] = 110
+            await recorder.tick()
+            await asyncio.sleep(0.05)
+            self.assertEqual(recorder.status(recorder.current.id)["end_reason"], "TIME_LIMIT")
+            self.assertEqual(sum(r == "StartRecord" for r, _ in peer.calls), 1)
+
+    async def test_contradictory_stop_paths_are_persisted_failure_T26(self):
+        async with recording_rig() as (recorder, peer, now, args, token, state):
+            started = await recorder.start(recorder.config.targets[0], args, token, state)
+
+            async def conflicting_paths(socket, data):
+                peer.active = False
+                await peer.event(socket, "STOPPED", "D:\\SyntheticCaptures\\recordings\\one.mkv")
+                return {"outputPath": "D:\\SyntheticCaptures\\recordings\\other.mkv"}
+
+            peer.responses["StopRecord"] = conflicting_paths
+            result = await recorder.stop(started["session_id"])
+            self.assertEqual(result["code"], "FILE_NOT_FINALIZED")
+            self.assertNotIn("relative_path", result)
+            self.assertEqual(recorder.status(started["session_id"]), result)
+            recorder.storage.finalize_mkv.assert_not_awaited()
+
+    async def test_stop_event_can_replace_lost_response_without_retry_T14_T21(self):
+        async with recording_rig() as (recorder, peer, now, args, token, state):
+            started = await recorder.start(recorder.config.targets[0], args, token, state)
+
+            async def event_only(socket, data):
+                peer.active = False
+                await peer.event(socket, "STOPPED", "D:\\SyntheticCaptures\\recordings\\synthetic.mkv")
+                return None
+
+            peer.responses["StopRecord"] = event_only
+            with patch("secure_obs_mcp.obs_client.RPC_TIMEOUT", 0.05):
+                result = await recorder.stop(started["session_id"])
+            self.assertEqual(result["state"], "FINISHED")
+            self.assertTrue(result["ok"])
+            self.assertTrue(recorder.obs.connected)
+            self.assertEqual(sum(r == "StopRecord" for r, _ in peer.calls), 1)
+
+    async def test_both_start_event_orders_and_idempotent_stop_T10_T11_T21(self):
+        for late in (False, True):
+            async with recording_rig(late_event=late) as (recorder, peer, now, args, token, state):
+                started = await recorder.start(recorder.config.targets[0], args, token, state)
+                self.assertEqual(started["state"], "RECORDING")
+                sid = started["session_id"]
+                deadline = started["deadline_utc"]
+                paused = await recorder.pause(sid)
+                self.assertEqual(paused["state"], "PAUSED")
+                resumed = await recorder.pause(sid, resume=True)
+                self.assertEqual(resumed["deadline_utc"], deadline)
+                stopped, concurrent = await asyncio.gather(recorder.stop(sid), recorder.stop(sid))
+                self.assertTrue(stopped["ok"])
+                self.assertEqual(stopped["relative_path"], "recordings/synthetic.mkv")
+                self.assertFalse(stopped["playback_verified"])
+                self.assertEqual(recorder.status(sid), stopped)
+                self.assertEqual(await recorder.stop(sid), stopped)
+                self.assertEqual(sum(r == "StopRecord" for r, _ in peer.calls), 1)
+
+    async def test_disconnect_never_controls_manual_replacement_T14_T22(self):
+        async with recording_rig() as (recorder, peer, now, args, token, state):
+            started = await recorder.start(recorder.config.targets[0], args, token, state)
+            sid = started["session_id"]
+            await recorder.obs.close()
+            peer.active = True  # A new manual recording while disconnected.
+            await recorder.obs.connect()
+            self.assertEqual((await recorder.stop(sid))["code"], "STATE_UNKNOWN")
+            for resume in (False, True):
+                with self.assertRaises(ObsError):
+                    await recorder.pause(sid, resume=resume)
+            now[0] += 1000
+            await recorder.tick()
+            self.assertFalse(any(r in {"StopRecord", "PauseRecord", "ResumeRecord"} for r, _ in peer.calls))
+
+    async def test_watchdog_deadline_counts_pause_and_coalesces_T13_T23(self):
+        async with recording_rig() as (recorder, peer, now, args, token, state):
+            started = await recorder.start(recorder.config.targets[0], args, token, state)
+            sid = started["session_id"]
+            await recorder.pause(sid)
+            now[0] = 110
+            await recorder.tick()
+            await asyncio.sleep(0.05)
+            result = recorder.status(sid)
+            self.assertEqual(result["end_reason"], "TIME_LIMIT")
+            self.assertEqual(await recorder.stop(sid), result)
+            self.assertEqual(sum(r == "StopRecord" for r, _ in peer.calls), 1)
+
+    async def test_size_and_disk_limit_T13(self):
+        for reason in ("SIZE_LIMIT", "DISK_LOW"):
+            async with recording_rig() as (recorder, peer, now, args, token, state):
+                started = await recorder.start(recorder.config.targets[0], args, token, state)
+                if reason == "SIZE_LIMIT":
+                    peer.output_bytes = 2**31
+                else:
+                    recorder.storage.free_bytes.return_value = 2**30
+                await recorder._check_safety(recorder.current)
+                self.assertEqual(recorder.status(started["session_id"])["end_reason"], reason)
+                self.assertEqual(sum(r == "StopRecord" for r, _ in peer.calls), 1)
+
+    async def test_missing_event_never_grants_ownership_T11_T14(self):
+        async with recording_rig(missing_event=True) as (recorder, peer, now, args, token, state):
+            result = await recorder.start(recorder.config.targets[0], args, token, state)
+            self.assertEqual(result["code"], "STATE_UNKNOWN")
+            self.assertEqual((await recorder.stop(result["session_id"]))["code"], "STATE_UNKNOWN")
+            self.assertFalse(any(r == "StopRecord" for r, _ in peer.calls))
