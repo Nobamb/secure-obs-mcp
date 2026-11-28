@@ -1,6 +1,6 @@
 # Functional and performance tests
 
-All checks are planned. Use a dedicated OBS profile, visible synthetic target, local storage and the runtime versions listed in the candidate release matrix.
+The following are live and performance procedures, currently **not run**. Automated evidence is recorded [separately](../implementation/test-results.md). Use a dedicated OBS profile, visible synthetic target, local storage and the candidate runtime versions.
 
 ## Core functional checks
 
