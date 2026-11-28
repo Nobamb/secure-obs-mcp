@@ -1,0 +1,33 @@
+# Local setup for the candidate
+
+**Status:** Implemented local interfaces; live OBS and client acceptance pending. Run these commands yourself in a local terminal. Never give an agent your OBS password.
+
+1. Follow the [dedicated OBS preparation](../installation/obs-setup.md). Create an existing, trusted local NTFS capture root and its `screenshots`, `recordings` and `logs` directories. Exclude mapped drives, sync folders, reparse points and broad write permissions.
+2. Copy `config.example.toml` to `config.local.toml` in the install directory and set the root, dedicated profile and collection. The example has no enrolled target.
+3. Register the OBS password with the masked local prompt:
+
+```powershell
+.\.venv\Scripts\python.exe -I -m secure_obs_mcp.admin credential-set
+```
+
+The generic Credential Manager entry is `secure-obs-mcp/127.0.0.1:4455`. `credential-delete` removes that entry. There is no credential read/display command. The candidate does **not** implement the optional environment password fallback.
+
+4. Create one dedicated Window Capture source in the active scene. Choose exact title matching (`priority=1` in OBS 33.0.3), disable capture audio, mute the source and disable all six source audio tracks. Disable all global Desktop Audio and Mic/Aux inputs. Use Cut with no scene override. Game Capture is not enabled in this candidate.
+5. Enroll only the window you have inspected. This human-only flow resolves UUIDs from the exact scene/source names you enter in the approved profile/collection; it does not expose an agent-facing window inventory or alter OBS settings.
+
+```powershell
+.\.venv\Scripts\python.exe -I -m secure_obs_mcp.admin enroll-window --config config.local.toml --output config.enrolled.toml
+```
+
+The local prompts ask for the target ID, public label, exact OBS identities and Windows title/class/executable. The command reads only the approved source, compares effective settings and real window identity, then asks you to check the preview and type `ENROLL`. It creates a **new** policy file exclusively. Inspect it locally and select it as the server policy; the command never overwrites an existing policy. Use the actual process executable, which may differ from a launcher path.
+
+6. By default the server reads `config.local.toml` from the parent of its dedicated `.venv`. To use the newly enrolled file or a different install layout, set `SECURE_OBS_MCP_CONFIG` to its absolute path in the local server environment. This variable identifies policy, never an OBS endpoint or password.
+
+```powershell
+$env:SECURE_OBS_MCP_CONFIG = 'C:\Tools\secure-obs-mcp\config.enrolled.toml'
+.\.venv\Scripts\python.exe -I -m secure_obs_mcp
+```
+
+The server speaks MCP stdio, not interactive terminal commands. Register it in one client only after the [live acceptance plan](../../tests/manual/windows-acceptance.md) is approved. Without a valid config, only status and target-list tools are listed. A loaded config exposes all nine schemas; unsupported capabilities still fail closed at execution.
+
+Credentials, policy and captures are user-controlled local data. Keep the policy outside public artifacts. The enrollment output contains window identity and private paths and must not be posted to an issue.

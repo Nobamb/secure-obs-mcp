@@ -1,0 +1,57 @@
+# Local candidate test results
+
+Product `0.1.0a1`, uncommitted working tree based on `ba41310`. Runs began 2026-11-28 UTC and continued 2026-11-29 KST. Environment: Windows 11 build **10.0.26300**, AMD64, CPython **3.14.5**, MCP SDK **2.3.0**, websockets **15.0.1**, Pillow **13.0.0**. Fake OBS advertises 33.0.3/5.6.3/RPC 1; these are synthetic values, not detected live versions. MCP stdio tests negotiate **2025-11-25**.
+
+Command: `.\.venv\Scripts\python.exe -I scripts/check.py`.
+
+Latest run: **PASS — 46 tests**, Ruff, wheel build/install and `git diff --check`. Windows handle tests ran outside the restrictive agent filesystem sandbox with approved access; no administrator privileges were required. The native credential test creates and removes a unique synthetic entry and never reads the user's OBS entry.
+
+The test method count is not an acceptance-ID pass count. Coverage below distinguishes observed assertions from unrun conditions.
+
+| ID | Observed automated evidence | Acceptance still pending |
+|---|---|---|
+| T01 | PASS: initialization/tools/status; fake request capability/ID checks | Actual OBS versions/status in both clients |
+| T02 | PASS: no challenge/wrong synthetic password; native synthetic credential roundtrip; authenticated read-only live OBS connection after human registration | Both client lifecycles and absent-server environment |
+| T03 | PASS: fixed numeric IPv4 socket and proxy/compression/redirect denial assertions | OS connection monitoring and adversarial HTTP redirect peer |
+| T04 | PASS: unknown tools/fields/types and forbidden send counts zero | Broader malformed MCP envelope matrix |
+| T05 | PASS: fake approval arguments, token binding, reuse, expiry and cancellation checks | Actual UI deny/close/timer behavior |
+| T06 | PARTIAL PASS: config policy, source/scene rejection, exact title enum, profile-key checks | Full live source/filter/audio/backend matrix |
+| T07 | PASS (mock): >1 MiB PNG saved through real MCP and NTFS, metadata only | Actual target picture and viewer check |
+| T08 | PASS: invalid Base64/MIME, corruption/truncation, excess pixels | Expanded PNG corpus/fuzzing |
+| T09 | PASS: reserved/path boundaries, native junction, no overwrite, outside-path rejection | Broader symlink/reparse/cloud/filter matrix |
+| T10 | PASS (mock): start/status/stop and validated synthetic MKV metadata | OBS REC, playable video; fixture MKV is intentionally not playable |
+| T11 | PASS (mock): pause/resume preserve deadline; missing event refuses ownership | Real output-mode pause support and manual operation cases |
+| T12 | PASS (mock): active stream prevents target/capture mutation path | Expanded virtual-camera/full public-tool rejection matrix |
+| T13 | PASS (mock): deadline, size and disk thresholds stop once | Real volume/output buffering measurements |
+| T14 | PASS (mock): disconnect, missing event, sent-start cancellation, event-only stop | Forced process/OBS interruption and manual recovery |
+| T15 | PASS: native mutex and two real server processes; second emits BUSY | Cross-Windows-session execution |
+| T16 | PASS: synthetic secrets/media/private identities absent from MCP/audit; bounded rotation | Full production/client/log inspection |
+| T17 | PARTIAL PASS: only fixed transport is constructed by application code | OS-level process network inspection and independent firewall/LAN check |
+| T18 | NOT RUN | Codex and Claude Code live registration, lifecycle, removal |
+| T19 | PASS: real synthetic window identity, duplicate/minimize/rename refusal | Actual OBS renderer response and window closure races |
+| T20 | PARTIAL PASS: fake silent-source/profile checks and upstream key review | Play/listen/inspect actual recording tracks |
+| T21 | PASS (mock): fake-clock 10-second deadline; real stdio one-second auto-stop/re-stop/restart; 24-hour/100-entry ledger; persistence failure rollback | Ten-second live recordings and playback in both clients |
+| T22 | PASS (mock): reconnect/manual replacement leaves prior session UNKNOWN; zero stop/pause/resume | Broader event-loss/order cases |
+| T23 | PASS (mock): approval worker remains open while deadline stop runs; expired token sends no PNG | Real dialog and encoder scheduling |
+| T24 | PASS: native case-insensitive duplicate title refusal; incomplete Cut cursor refuses capture | Live transition and renderer delay |
+| T25 | PASS: >1 MiB accepted; 32 MiB decode/44 MiB message/pixel limits denied; no save/control loss | Broader boundary corpus and real simultaneous recording load |
+| T26 | PASS: valid/missing fake keys; conflicting stop paths; old/outside MKV withheld | Actual OBS settings/output paths and file identity races |
+| T27 | PASS: installed `-I -m` module survives hostile cwd and PYTHONPATH shadows | Repeat from clean account and each client launch |
+
+Supply chain: `pip_audit -r requirements.lock --disable-pip --require-hashes --strict` and the same command for `requirements-dev.lock`: **PASS**, no known vulnerabilities reported for 31 runtime/66 development packages on this run. This is a database result, not a complete vulnerability assessment. The initial Pillow 12.3.0 selection reported 42 advisory entries; it was replaced with 13.0.0 before staging. [Upstream release](https://pillow.readthedocs.io/en/stable/releasenotes/13.0.0.html)
+
+Final offline verification: fresh repository-local venv, no index, binary-only hash-checked `dist/candidate/install.lock`; `.\.obs-mcp-local\offline-final-venv\Scripts\python.exe -I -m unittest discover -s tests -v` — **PASS, 43 tests**. Manifest/package inventory and source-archive privacy/member checks passed. [Artifact digests and remaining release gates](release-candidate.md)
+
+Resolved verification failures:
+
+- Sandbox ancestor-handle denial: reran synthetic Windows tests with approved access; policy unchanged.
+- Title priority assumption: corrected to OBS enum 1 and added negative cases. [Lesson](../../init/rules/lessons/2026-11-28-upstream-window-enum.md)
+- One intermittent ledger write failure: added bounded atomic-rename handling and rollback on persistence failure. Original external filesystem cause is unconfirmed. [Lesson](../../init/rules/lessons/2026-11-28-terminal-result-persistence.md)
+- Native credential write representation: corrected pywin32 Unicode input/byte output, then passed a real synthetic roundtrip. [Lesson](../../init/rules/lessons/2026-11-29-native-credential-roundtrip.md)
+- Normal shutdown with pending start: the new regression failed against the original wheel, then passed after supervision and ownership cleanup were reordered. A second read-only patch review confirmed the ordering correction. [Lesson](../../init/rules/lessons/2026-11-29-shutdown-pending-start.md)
+- Omitted Window Capture audio setting: live read-only enrollment reproduced an absent `capture_audio` key; two regressions failed before the correction and passed in the 45-test installed-wheel run. Explicit enabled audio, invalid types, unmuted sources and enabled source tracks remain rejected. [Lesson](../../init/rules/lessons/2026-11-29-omitted-window-audio-setting.md)
+- Input scene-item classification: a live input returned explicit `isGroup: null`; the pre-fix installed wheel rejected null and accepted the incorrect false fixture. Corrected the guard and shared fixture, then passed 46 tests including missing, boolean, numeric and string rejection cases. The live recheck passed scene/source, filter, audio and transition checks and still refused the minimized synthetic window. [Lesson](../../init/rules/lessons/2026-11-29-input-scene-item-group-null.md)
+
+Codex Security diff scan `b1a2de83-11f1-44a0-9550-9167bea80828` sealed the **pre-fix** 83-file snapshot (digest `2657a22073eded6bcff1665035eba3d9728fc818ee4fd6d3a65dc121b796472b`) and recorded one medium-severity shutdown finding. The subsequent correction, regression and source-archive inclusion adjustment are later changes; the sealed report is not a clean verdict for those changes or a live acceptance result. No finding was published to GitHub or another tracker.
+
+Live OBS setup: **IN PROGRESS**. The user reported a visible synthetic preview, disabled global audio and selected Cut, then registered credentials through the masked local CLI. The user disabled all six source tracks and applied a source mute hotkey. Read-only authenticated checks confirmed the dedicated profile/collection, one expected enabled Window Capture item, exact settings/title binding, no unexpected inputs or filters, disabled global audio, muted source, disabled source tracks, Cut without override and idle transition cursor. The expected synthetic window was unique but minimized, so enrollment was refused and no policy was saved. Remaining native identity checks are pending window restoration. No live screenshot, recording or actual-client lifecycle was run. Performance, review/clean-account/provenance gates remain open. Do not use automated pass counts to mark those gates accepted.
