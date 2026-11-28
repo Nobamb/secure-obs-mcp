@@ -1,0 +1,159 @@
+"""Validated tool dispatch. The adapter exposes metadata, never OBS payloads."""
+
+import asyncio
+from contextlib import suppress
+from contextvars import ContextVar
+import re
+import time
+
+from secure_obs_mcp.audit import Audit
+from secure_obs_mcp.capture import Capture
+from secure_obs_mcp.config import Config
+from secure_obs_mcp.consent import Consent, display_text
+from secure_obs_mcp.credentials import read_password
+from secure_obs_mcp.errors import ObsError, success
+from secure_obs_mcp.obs_client import ObsClient
+from secure_obs_mcp.policy import RpcPolicy
+from secure_obs_mcp.output_profile import OutputProfile
+from secure_obs_mcp.recorder import Recorder
+from secure_obs_mcp.results import Results
+from secure_obs_mcp.storage import Storage
+from secure_obs_mcp.targets import Targets
+
+
+def require_bool(data: dict, key: str) -> bool:
+    value = data.get(key)
+    if type(value) is not bool:
+        raise ObsError("STATE_UNKNOWN")
+    return value
+
+
+class Application:
+    def __init__(self, config: Config | None):
+        self.config = config
+        self.policy = RpcPolicy(config)
+        self.obs = ObsClient(self.policy, read_password)
+        self.consent = Consent()
+        self.operation_busy = False
+        self.prepare_lock = asyncio.Lock()
+        self.ready = False
+        self.approved = ContextVar("approved", default=False)
+        self.tool_deadline = ContextVar("tool_deadline", default=None)
+        self.recorder = None
+        self.audit = None
+        self.retention_task = None
+        if config:
+            self.storage = Storage(config.storage)
+            self.targets = Targets(config, self.obs)
+            self.profile = OutputProfile(self.obs, self.storage)
+            self.results = Results(self.storage)
+            self.recorder = Recorder(config, self.obs, self.targets, self.storage, self.profile, self.results)
+            self.capture = Capture(self.obs, self.targets, self.storage, self.recorder.capture_allowed)
+
+    async def prepare(self) -> None:
+        if not self.config:
+            raise ObsError("TARGET_NOT_ALLOWED")
+        async with self.prepare_lock:
+            if not self.ready:
+                await asyncio.to_thread(self.storage.check)
+                await asyncio.to_thread(self.results.load)
+                self.audit = Audit(self.storage)
+                self.ready = True
+                self.retention_task = asyncio.create_task(self._expire_results())
+
+    async def _expire_results(self) -> None:
+        while True:
+            await asyncio.sleep(60)
+            try:
+                await asyncio.to_thread(self.results.expire)
+            except Exception:
+                self.ready = False
+                return
+
+    @staticmethod
+    def version_text(value: str) -> str:
+        return value if re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){1,3}", value) else "unverified"
+
+    async def status(self) -> dict:
+        try:
+            await self.obs.connect()
+            record = await self.obs.request("GetRecordStatus")
+            stream = await self.obs.request("GetStreamStatus")
+            virtual = await self.obs.request("GetVirtualCamStatus")
+            version = self.obs.version
+            return success(connected=True, available=True,
+                           obs_version=self.version_text(version["obsVersion"]),
+                           obs_websocket_version=self.version_text(version["obsWebSocketVersion"]), rpc_version=1,
+                           recording=require_bool(record, "outputActive"),
+                           paused=require_bool(record, "outputPaused"),
+                           streaming=require_bool(stream, "outputActive"),
+                           virtual_camera=require_bool(virtual, "outputActive"), policy_ready=False)
+        except ObsError as error:
+            return {**error.result(), "connected": False, "available": False, "policy_ready": False}
+
+    async def call(self, name: str, arguments: dict) -> dict:
+        self.approved.set(False)
+        if name == "obs_list_targets":
+            return success(targets=[{"target_id": t.id, "label": display_text(t.label)}
+                                    for t in self.config.targets] if self.config else [])
+        if name == "obs_status":
+            return await self.status()
+        await self.prepare()
+        if name == "obs_record_status" and "session_id" in arguments:
+            return self.recorder.status(arguments["session_id"])
+        if name == "obs_record_stop":
+            return await self.recorder.stop(arguments["session_id"])
+        await self.obs.connect()
+        if name == "obs_record_status":
+            status = await self.obs.request("GetRecordStatus")
+            return success(recording=require_bool(status, "outputActive"),
+                           paused=require_bool(status, "outputPaused"))
+        if name in {"obs_record_pause", "obs_record_resume"}:
+            return await self.recorder.pause(arguments["session_id"], resume=name == "obs_record_resume")
+        if name in {"obs_select_target", "obs_screenshot", "obs_record_start"}:
+            if self.operation_busy:
+                raise ObsError("BUSY")
+            self.operation_busy = True
+            try:
+                target = self.config.target(arguments["target_id"])
+                idle = name != "obs_screenshot"
+                state = await self.targets.verify(target, active=name != "obs_select_target", idle=idle)
+                record = await self.targets.outputs(idle=idle)
+                if name == "obs_screenshot":
+                    self.recorder.capture_allowed(target.id, record["outputActive"])
+                if name == "obs_record_start":
+                    await self.profile.verify()
+                token = await self.consent.request(name, arguments, state, label=target.label,
+                    destination=str(self.storage.root),
+                    timeout_seconds=max(0, self.tool_deadline.get() - time.monotonic())
+                    if self.tool_deadline.get() is not None else 60,
+                    seconds=arguments.get("duration_seconds", self.config.policy.max_record_seconds)
+                    if name == "obs_record_start" else None)
+                self.approved.set(True)
+                if name == "obs_screenshot":
+                    return await self.capture.take(target, arguments, token, state)
+                if name == "obs_record_start":
+                    return await self.recorder.start(target, arguments, token, state)
+                verified = await self.targets.verify(target, active=False, idle=True)
+                if verified != state:
+                    raise ObsError("TARGET_CHANGED")
+                await self.obs.request("SetCurrentProgramScene", {"sceneUuid": target.scene_uuid},
+                                      guard=lambda: token.consume(name, arguments, verified))
+                try:
+                    await self.targets.await_selected(target)
+                except TimeoutError:
+                    raise ObsError("TARGET_CHANGED") from None
+                await self.targets.verify(target, idle=True)
+                return success(target_id=target.id)
+            finally:
+                self.operation_busy = False
+        raise ObsError("UNSUPPORTED_RPC")
+
+    async def close(self) -> None:
+        if self.retention_task:
+            self.retention_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self.retention_task
+        if self.recorder:
+            await self.recorder.close()
+        await self.obs.close()
