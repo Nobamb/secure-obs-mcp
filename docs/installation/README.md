@@ -1,6 +1,6 @@
 # Installation and removal
 
-**Status:** Draft for the first verified release. The project has no published build, wheel, or dependency lock. Commands illustrate the intended installation flow and require the files and tested versions listed by a future release.
+**Status:** A local `0.1.0a1` candidate and hash locks exist. No release or clean-account/live-OBS acceptance has been completed. Use the [local development instructions](../implementation/development.md) for source builds and [local enrollment](../implementation/local-setup.md) for implemented setup commands. The offline commands below apply to a locally prepared candidate, not a trusted published release.
 
 ## Prepare the installation
 
@@ -9,11 +9,11 @@
 3. Use a dedicated folder outside application source trees. Create a virtual environment with the exact tested Python interpreter. The following plan assumes a verified wheelhouse containing the project and runtime dependencies, and an install lock containing every wheel hash, including the project wheel.
 
 ```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --no-index --find-links .\wheelhouse --only-binary=:all: --require-hashes -r .\requirements.lock
+py -3.14 -m venv .venv
+.\.venv\Scripts\python.exe -I -m pip install --no-index --find-links .\wheelhouse --only-binary=:all: --require-hashes -r .\install.lock
 ```
 
-Use the Python minor version and artifact names published by the release. The 3.12 launcher example represents the current design baseline. Hash verification requires hashes for all requirements. If verification or installation fails, stop and check the artifacts before registering the server. [pip secure installs](https://pip.pypa.io/en/stable/topics/secure-installs/)
+The candidate uses Python 3.14.5 x64. Its offline bundle contains `install.lock`, including the project wheel hash. The repository's `requirements.lock` covers runtime dependencies only. Hash verification requires hashes for all requirements. If verification or installation fails, stop and check the artifacts before registering the server. [pip secure installs](https://pip.pypa.io/en/stable/topics/secure-installs/)
 
 ## Prepare OBS and register the client
 
