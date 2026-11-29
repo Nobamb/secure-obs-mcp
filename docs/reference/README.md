@@ -1,6 +1,6 @@
 # Reference
 
-These pages describe the proposed first-release contract. The public tool schemas, errors and settings will be checked against the packaged server before release.
+These pages describe the local candidate's contract, with implemented and unverified behavior identified separately. Installed-wheel synthetic tests exercise schemas, errors and settings; live acceptance remains pending.
 
 - [MCP tools and OBS RPCs](API.md)
 - [Configuration and credential handling](CONFIGURATION.md)

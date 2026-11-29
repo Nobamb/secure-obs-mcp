@@ -1,6 +1,6 @@
 # MCP tool and OBS RPC reference
 
-**Status:** Implementation contract draft for the first prerelease. The capability set and wire schemas must be verified against the built server. Design details are in the [initial tool contract](../../init/development-spec/tool-contract.md).
+**Status:** Implemented local `0.1.0a1` candidate; installed-wheel fake-OBS/MCP tests exist, and live acceptance is pending. Without a valid policy only `obs_status` and `obs_list_targets` are listed; with one, all nine schemas are listed and execution still requires every safety check. See [evidence and limitations](../implementation/test-results.md). Design details are in the [initial tool contract](../../init/development-spec/tool-contract.md).
 
 ## MCP request and response conventions
 
@@ -21,6 +21,8 @@ The proposed tool result includes boolean `ok`, stable string `code`, and the fi
 | `obs_record_stop` | `session_id` | Verified owned recording or a locally known session result. No additional approval. | `session_id` and `state`, with final fields when available |
 
 Omitting `width` uses the source dimensions within the PNG limits. Omitting `duration_seconds` uses the configured maximum. Local approval applies to one request and expires on cancellation or timeout. The approval dialog shows the target, operation, storage destination, and relevant limits. Capture does not implicitly switch scenes. Use the approved selection tool before capture if needed. [Settings and limits](CONFIGURATION.md) · [Errors and statuses](error-codes.md)
+
+The candidate conservatively returns `policy_ready=false` from status; readiness is established per operation and no live-compatible build is claimed. Arbitrary upstream version text is replaced with `unverified`. Only [OBS 33.0.3 target/profile semantics](../implementation/profile-mapping.md) are enabled. A confirmed stop event on the uninterrupted control connection may replace a lost stop response; inactive status and file validation remain required. A disconnect or other ambiguous mutation yields `STATE_UNKNOWN`, and mutations are never retried.
 
 ## Recording results
 

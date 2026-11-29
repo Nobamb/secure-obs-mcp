@@ -1,6 +1,6 @@
 # Compatibility and version policy
 
-**Project verification:** As of 2026-11-27 there are no published releases or product test results. The initial target is a local Windows deployment. The upstream releases below are references for development, and the supported combinations will come from the release test matrix.
+**Project verification:** Local implementation and installed-wheel synthetic/Windows-boundary tests started on 2026-11-28. No published release or live-verified OBS/client combination exists. Actual local versions are Python 3.14.5 x64, MCP SDK 2.3.0, websockets 15.0.1 and Pillow 13.0.0. Only OBS 33.0.3 has a candidate target/profile mapping. [Current evidence and unrun gates](implementation/test-results.md)
 
 ## Target and upstream versions
 
