@@ -1,0 +1,16 @@
+# P: Windows and client acceptance
+
+**Result: IN PROGRESS — read-only live setup checks only.** The user approved the scoped live test on 2026-11-29 and chose manual OBS configuration after app-control permission timed out. The synthetic target and ignored local capture root/base policy were prepared and checked. The user reported a visible synthetic preview, completed masked credential registration, disabled all six source tracks and muted the source through a hotkey. Runtime authentication and the expected profile/collection, scene/source, filter, audio and transition checks succeeded. The final native check refused the minimized synthetic window; restoration and human enrollment remain pending. No live screenshot, recording or actual-client lifecycle was run. No real OBS settings, credentials, captures or client registrations were changed by the agent.
+
+Approved test scope to review before execution:
+
+1. Use a clean normal Windows test account, OBS **33.0.3**, a new dedicated profile/collection and one visible synthetic pattern window. Preserve existing profiles and user captures. Verify loopback authentication and LAN ingress restrictions manually; do not start streaming or a virtual camera.
+2. Verify the candidate manifest and perform a hash-checked offline installation using Python **3.14.5 x64**. Record exact Windows build, OBS/bundled WebSocket, Python and client versions. Do not claim a clean-account result from a new venv alone.
+3. The user registers the credential with the local masked CLI and enrolls only the synthetic target. Configure the [candidate mapping](../../docs/implementation/profile-mapping.md) manually. Never include the credential, original policy, private paths or media in a report.
+4. Register in Codex first. Verify tool list and status, approve one PNG and inspect its picture and dimensions locally (**T07/T18**). Approve a 10-second recording; observe OBS REC, query status and allow the watchdog to stop it (**T10/T21**). Query and stop the same ID again; require identical final metadata and `TIME_LIMIT`.
+5. Play the MKV locally and inspect tracks/silence (**T20**). Confirm the exact target. `playback_verified=false` in MCP remains correct: the adapter has no media-player verification tool.
+6. Close the MCP server; restart and query the retained result without OBS. Exercise pause/resume and the original deadline. With a fresh synthetic recording, terminate only the test server process and manually stop OBS; record the residual risk and emergency recovery (**T11/T14**).
+7. Remove Codex registration and stop its server. Repeat steps 4–6 with Claude Code in a local scope, then remove that registration. Never run the two controllers concurrently except for the isolated `BUSY` check (**T15/T18**).
+8. Remove the synthetic credential, test policy and environment after checking OBS is idle. User captures are removed only by the user. Verify uninstall from the clean account.
+
+Record one result per client with the [result template](../../docs/testing/TESTING.md#record-a-result). A valid PNG or stable MKV header in fake tests does not satisfy live image, playback or silence gates. A missing tool, unmapped key, denied approval, inaccessible window or failed safety check is a failed/unrun capability, never a reason to weaken the policy.

@@ -1,0 +1,40 @@
+import sys
+import unittest
+from uuid import uuid4
+
+from secure_obs_mcp.config import WindowIdentity
+from secure_obs_mcp.errors import ObsError
+from secure_obs_mcp.targets import inspect_window
+
+
+class WindowsTargetTests(unittest.TestCase):
+    def test_real_synthetic_window_identity_duplicate_minimize_and_rename_T19_T24(self):
+        import win32con
+        import win32gui
+        title = "SecureObsMcpSynthetic-" + uuid4().hex
+        first = win32gui.CreateWindow("STATIC", title, win32con.WS_OVERLAPPEDWINDOW,
+                                     0, 0, 320, 200, 0, 0, 0, None)
+        second = None
+        try:
+            win32gui.ShowWindow(first, win32con.SW_SHOWNOACTIVATE)
+            # Windows venv python.exe redirects into the base interpreter process image.
+            identity = WindowIdentity(title=title, class_name="Static", executable=sys._base_executable)
+            snapshot = inspect_window(identity)
+            self.assertEqual(snapshot["hwnd"], first)
+            second = win32gui.CreateWindow("STATIC", title.upper(), win32con.WS_OVERLAPPEDWINDOW,
+                                          0, 0, 320, 200, 0, 0, 0, None)
+            with self.assertRaises(ObsError):
+                inspect_window(identity)
+            win32gui.DestroyWindow(second)
+            second = None
+            win32gui.ShowWindow(first, win32con.SW_MINIMIZE)
+            with self.assertRaises(ObsError):
+                inspect_window(identity)
+            win32gui.ShowWindow(first, win32con.SW_SHOWNOACTIVATE)
+            win32gui.SetWindowText(first, title + " changed")
+            with self.assertRaises(ObsError):
+                inspect_window(identity)
+        finally:
+            if second:
+                win32gui.DestroyWindow(second)
+            win32gui.DestroyWindow(first)
