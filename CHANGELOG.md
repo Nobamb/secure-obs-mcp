@@ -7,5 +7,7 @@
 - Project README in English and Korean and a topic-based development specification.
 - Security, privacy, installation, API, configuration, compatibility, testing, troubleshooting, contribution, and release documentation.
 - GitHub issue and pull request templates, the initial repository security checklist, and local artifact ignore rules.
+- Local `0.1.0a1` implementation: official MCP SDK v2 stdio, strict policy, native credential registration/enrollment, authenticated fixed-loopback OBS transport, Windows storage and approval boundaries, PNG checks, recording ownership/watchdog and retained terminal metadata.
+- Installed-wheel unit/fake-OBS regression suite and local candidate packaging with dependency hashes, offline installation lock, package SBOM and notice inventory. Live OBS/client acceptance, performance and signed release provenance remain pending.
 
 The first product prerelease, `v0.1.0-alpha.1`, is proposed. Released changes will include the date, the tag, affected features, migration requirements and known limitations. [Release policy](docs/RELEASE.md)
