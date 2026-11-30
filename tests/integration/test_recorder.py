@@ -190,6 +190,81 @@ class RecorderTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(recorder.obs.connected)
             self.assertEqual(sum(r == "StopRecord" for r, _ in peer.calls), 1)
 
+    async def test_stop_waits_for_stopped_event_and_inactive_status_T21(self):
+        async with recording_rig() as (recorder, peer, now, args, token, state):
+            started = await recorder.start(recorder.config.targets[0], args, token, state)
+
+            async def delayed_finalization(socket, data):
+                async def finish_later():
+                    await asyncio.sleep(0.03)
+                    await peer.event(socket, "STOPPED", "D:\\SyntheticCaptures\\recordings\\synthetic.mkv")
+                    await asyncio.sleep(0.04)
+                    peer.active = False
+
+                asyncio.create_task(finish_later())
+                return {"outputPath": "D:\\SyntheticCaptures\\recordings\\synthetic.mkv"}
+
+            peer.responses["StopRecord"] = delayed_finalization
+            result = await recorder.stop(started["session_id"])
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["state"], "FINISHED")
+            self.assertEqual(sum(r == "StopRecord" for r, _ in peer.calls), 1)
+            self.assertGreaterEqual(sum(r == "GetRecordStatus" for r, _ in peer.calls), 2)
+
+    async def test_stop_without_stopped_event_fails_closed_T21(self):
+        async with recording_rig() as (recorder, peer, now, args, token, state):
+            started = await recorder.start(recorder.config.targets[0], args, token, state)
+
+            async def no_terminal_event(socket, data):
+                peer.active = False
+                return {"outputPath": "D:\\SyntheticCaptures\\recordings\\synthetic.mkv"}
+
+            peer.responses["StopRecord"] = no_terminal_event
+            with patch("secure_obs_mcp.recorder.OUTPUT_EVENT_TIMEOUT", 0.01):
+                result = await recorder.stop(started["session_id"])
+            self.assertEqual(result["code"], "STATE_UNKNOWN")
+            recorder.storage.finalize_mkv.assert_not_awaited()
+            self.assertEqual(sum(r == "StopRecord" for r, _ in peer.calls), 1)
+
+    async def test_pause_waits_for_transition_after_response_T11(self):
+        async with recording_rig() as (recorder, peer, now, args, token, state):
+            started = await recorder.start(recorder.config.targets[0], args, token, state)
+
+            async def pause_before_event(socket, data):
+                async def pause_later():
+                    await asyncio.sleep(0.03)
+                    peer.paused = True
+                    await peer.event(socket, "PAUSED")
+
+                asyncio.create_task(pause_later())
+                return {}
+
+            peer.responses["PauseRecord"] = pause_before_event
+            paused = await recorder.pause(started["session_id"])
+            self.assertEqual(paused["state"], "PAUSED")
+            resumed = await recorder.pause(started["session_id"], resume=True)
+            self.assertEqual(resumed["state"], "RECORDING")
+            self.assertEqual(resumed["deadline_utc"], started["deadline_utc"])
+
+    async def test_unsupported_pause_preserves_watchdog_T11_T21(self):
+        async with recording_rig() as (recorder, peer, now, args, token, state):
+            started = await recorder.start(recorder.config.targets[0], args, token, state)
+            session_id = started["session_id"]
+            peer.responses["PauseRecord"] = {}
+
+            with patch("secure_obs_mcp.recorder.OUTPUT_EVENT_TIMEOUT", 0.01):
+                paused = await recorder.pause(session_id)
+
+            self.assertEqual(paused["code"], "UNSUPPORTED_RPC")
+            self.assertEqual(recorder.status(session_id)["state"], "RECORDING")
+            self.assertEqual(recorder.status(session_id)["deadline_utc"], started["deadline_utc"])
+            now[0] += 10
+            await recorder.tick()
+            while recorder.tasks:
+                await asyncio.gather(*recorder.tasks)
+            self.assertEqual(recorder.status(session_id)["end_reason"], "TIME_LIMIT")
+            self.assertEqual(sum(name == "StopRecord" for name, _ in peer.calls), 1)
+
     async def test_both_start_event_orders_and_idempotent_stop_T10_T11_T21(self):
         for late in (False, True):
             async with recording_rig(late_event=late) as (recorder, peer, now, args, token, state):

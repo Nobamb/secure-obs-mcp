@@ -10,7 +10,7 @@ The proposed tool result includes boolean `ok`, stable string `code`, and the fi
 
 | Tool | Arguments | Approval or state checks | Successful payload in addition to `ok` and `code` |
 |---|---|---|---|
-| `obs_status` | `{}` | Read-only | `connected` and `available` booleans, `obs_version` and `obs_websocket_version` strings, `rpc_version` integer, `recording`, `paused`, `streaming` and `virtual_camera` booleans when connected, `policy_ready` boolean |
+| `obs_status` | `{}` | Read-only | `connected` and `available` booleans, `obs_version` and `obs_websocket_version` strings, `rpc_version` integer, `recording`, `paused`, `streaming` and `virtual_camera` booleans when connected, `policy_ready` true when the active enrolled target passes idle output, capture and recording-profile checks |
 | `obs_list_targets` | `{}` | Read-only, user policy only | `targets` array of objects with string `target_id` and `label` |
 | `obs_select_target` | `target_id` | Local approval and verified idle program output. Recording, stream, and virtual camera must be inactive. | `target_id` after the expected scene is active and the Cut has completed |
 | `obs_screenshot` | `target_id`, optional integer `width` 320–1920 | Local approval. If a recording is active, a verified owned recording on the same target is required. | `target_id`, string `relative_path`, integer `width`, `height`, and `bytes` |
