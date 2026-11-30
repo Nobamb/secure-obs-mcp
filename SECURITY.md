@@ -12,9 +12,7 @@ Once releases exist, supported lines will be listed here with their end dates. A
 
 ## Report a vulnerability privately
 
-GitHub Private Vulnerability Reporting was disabled for this repository when checked on 2026-11-27. No alternative private reporting address has been verified. Keep vulnerability details private until the maintainers publish or confirm a private channel. If you already have a verified private route to a maintainer, use it. The repository administrator tracks enablement and an outside-account check in the [repository security checklist](init/REPOSITORY_SECURITY.md#before-opening-external-contributions).
-
-Once enabled and verified, the private form will be available through the repository security page. [GitHub reporting instructions](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately)
+On 2026-11-30 the repository administrator API reported GitHub Private Vulnerability Reporting as enabled. It was disabled when checked on 2026-11-27. An unauthenticated request for the private form redirected to GitHub sign-in. No outside account has submitted a test report, so that end-to-end check remains unverified. Sign in and use the repository's private advisory form. [GitHub reporting instructions](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately) · [Checklist](init/REPOSITORY_SECURITY.md#verification-record-2026-11-30)
 
 In the private report, include the affected version or commit, OBS/client versions, the affected security boundary, expected and observed behavior, and a minimal example using synthetic data. Remove credentials, original captures, complete logs, personal window names, and exact local paths before sharing. Keep suspected vulnerabilities out of public issues and PRs.
 
