@@ -16,13 +16,13 @@ The implemented tools check OBS status, list and select preapproved targets, sav
 
 1. Check the [compatibility matrix](docs/COMPATIBILITY.md) for the Windows, OBS, Python, and local client versions tested with a build.
 2. When a verified build is available, follow the [installation guide](docs/installation/README.md) to set up an isolated Python environment, authenticated OBS WebSocket, and a dedicated silent capture profile.
-3. Register the build in one local MCP client and check its status. Confirm the actual window in OBS before approving a capture.
+3. Enroll the approved capture window once, then register the build once in each local MCP client you plan to use. Open a new client session and ask it to check `obs_status`. [Client registration](docs/installation/mcp-clients.md)
 
 For local development, use the [hash-checked setup and test commands](docs/implementation/development.md). Live captures and client registration require a separately approved [acceptance run](tests/manual/windows-acceptance.md).
 
-Example request for a verified build:
+For everyday use, keep OBS and the enrolled window open. Ask your registered client for a capture and approve the Windows prompt when it appears.
 
-> Check the status of the approved Unity Game target. After I approve each capture locally, save one PNG and record the same window silently for 10 seconds. Query the recording result and return the relative paths.
+> Record the approved Unity Game window for 5 seconds, then tell me the saved file's relative path.
 
 The MCP policy governs requests sent through this server. Other tools running under the same Windows account may have independent access to OBS and the saved files. OBS network exposure depends on the host firewall and router settings. [Threat model](docs/security/THREAT_MODEL.md) · [Privacy and local data](docs/PRIVACY.md)
 
