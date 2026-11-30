@@ -1,6 +1,6 @@
 # Release and supply-chain verification
 
-**Status:** Planned process. No project release exists. The first candidate is SemVer `v0.1.0-alpha.1` with Python version `0.1.0a1`. [Version policy](COMPATIBILITY.md#product-versioning)
+**Status:** Local candidate preparation exists; no project release exists. The intended tag is `v0.1.0-alpha.1` with Python version `0.1.0a1`. Local staging remains unsigned and does not identify a reviewed release commit. [Candidate evidence and blockers](implementation/release-candidate.md) · [Version policy](COMPATIBILITY.md#product-versioning)
 
 ## Prepare the release
 

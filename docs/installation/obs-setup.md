@@ -1,6 +1,6 @@
 # Set up a dedicated OBS capture environment
 
-These are manual preparation steps for a future verified build. OBS labels and supported output settings depend on the installed version. Use the release's tested environment record. [OBS remote control guide](https://obsproject.com/kb/remote-control-guide)
+These are manual preparation steps for the local candidate. Only OBS 33.0.3 has a source-reviewed candidate mapping; live acceptance remains pending. Use the exact [required profile values](../implementation/profile-mapping.md). [OBS remote control guide](https://obsproject.com/kb/remote-control-guide)
 
 ## WebSocket and local network
 
@@ -17,7 +17,7 @@ These are manual preparation steps for a future verified build. OBS labels and s
 
 ## Register the target
 
-1. Add one approved Window Capture source or a tested specific-window Game Capture source to the dedicated scene. Keep other inputs, group nesting and unreviewed filters out of the scene.
+1. Add one approved Window Capture source to the dedicated scene. Game Capture is not enabled in the candidate. Keep other inputs, group nesting and unreviewed filters out of the scene.
 2. Select **Cut** and remove per-scene transition overrides. Configure exact title matching and verify the intended window in the OBS program preview. The enrollment flow must verify the source identity and Windows title, class and executable identity.
 3. Keep the window open and unminimized. Confirm the actual view before each approval. If the title, process, scene, or output profile changes, inspect and revalidate locally before making another capture request.
 

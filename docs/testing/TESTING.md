@@ -1,6 +1,6 @@
 # Test plan and result records
 
-**Status:** Pre-implementation test plan. There is no runnable suite or released build. Each test below starts as **Not run**. The [acceptance specification](../../init/development-spec/acceptance.md) defines T01–T27.
+**Status:** A local installed-wheel suite exists; run `.\.venv\Scripts\python.exe -I scripts/check.py`. See [recorded results](../implementation/test-results.md) for automated evidence and unrun live gates. No released build exists. The [acceptance specification](../../init/development-spec/acceptance.md) defines T01–T27.
 
 ## Execution order
 

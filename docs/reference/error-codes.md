@@ -1,6 +1,6 @@
 # Tool errors and statuses
 
-These proposed codes classify tool outcomes. MCP protocol errors from the transport are separate. Messages are sanitized and contain enough context to identify the affected operation without exposing OBS internals.
+These codes classify the local candidate's tool outcomes. MCP protocol errors from the transport are separate. Tool failures return fixed codes without raw exception or OBS text. Live compatibility remains unverified.
 
 | Code | Meaning and action |
 |---|---|

@@ -1,6 +1,6 @@
 # Secure OBS MCP documentation
 
-The project is in the design stage. Implementation and live verification are pending. Pages that describe intended behavior are marked as drafts or test plans.
+The local `0.1.0a1` candidate has source, dependency hashes and automated tests. Live OBS/client verification and publication are pending. [Implementation evidence and A–S progress](implementation/README.md) distinguish implemented, verified and unrun behavior.
 
 | Task | Document |
 |---|---|

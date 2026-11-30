@@ -1,0 +1,16 @@
+# Copy manually to config.local.toml and choose an existing trusted local NTFS root.
+# No target is enrolled by copying this example. See docs/implementation/local-setup.md.
+schema_version = 1
+targets = []
+
+[storage]
+root = 'D:\ExampleCaptures'
+min_free_bytes = 1073741824
+max_record_bytes = 2147483648
+
+[policy]
+profile = 'AI Capture'
+scene_collection = 'AI Capture'
+max_record_seconds = 120
+require_local_approval = true
+allow_audio = false

@@ -1,6 +1,6 @@
 # Configuration reference
 
-**Status:** Proposed schema 1. The settings file location, local credential registration UI, exact OBS profile key mapping and target enrollment procedure will be published with a verified build.
+**Status:** Schema 1 is implemented in local candidate `0.1.0a1`. See [local setup](../implementation/local-setup.md) for the file location, credential CLI and enrollment. The [OBS profile mapping](../implementation/profile-mapping.md) has source review and fake tests; live verification remains pending.
 
 ## User-controlled settings
 
@@ -19,7 +19,7 @@ The endpoint is fixed at `ws://127.0.0.1:4455`. The approval window expires with
 
 ## Illustrative TOML
 
-The example shows public fields only. A target becomes usable after the user enrolls its exact OBS settings and verifies its real window identity.
+The design example below omits required enrollment fields and is **not a usable target record**. Use the root `config.example.toml` for an empty policy, then the local enrollment command to create complete records. Each record also requires `label`, `scene_uuid`, `source_uuid`, `[targets.window]` (`title`, `class_name`, `executable`) and exact effective `[targets.input_settings]`. Only `window_capture` with `priority=1` and `capture_audio=false` is accepted. Missing fields disable the policy; unknown keys are rejected.
 
 ```toml
 schema_version = 1
@@ -45,6 +45,6 @@ input_kind = 'window_capture'
 
 ## Credentials and migration
 
-Use the local Windows credential store registration flow when available. A supported fallback may read `OBS_MCP_PASSWORD` from a user-provided process environment. An environment variable may be readable by other tools under the same account. Keep credentials out of TOML, MCP registrations, arguments, logs and version control. [Client setup](../installation/mcp-clients.md)
+Use the local Windows credential store registration flow. The current candidate does not implement the optional environment password fallback. Keep credentials out of TOML, MCP registrations, arguments, logs and version control. [Client setup](../installation/mcp-clients.md)
 
 Reject missing, unsupported, or invalid schemas before enabling capture. The first build will explicitly document any supported migration. When upgrading across a schema change, back up local policy securely, run the versioned migration through a user-controlled local flow, and revalidate the full profile, window bindings, credentials, storage and safety defaults. Drop unknown settings only through a documented migration that reports them to the user. Keep a version-matched backup for rollback. [Release and rollback](../RELEASE.md)

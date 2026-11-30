@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Secure OBS MCP is a planned Windows-first, least-privilege local MCP server (stdio). It will let Codex or Claude Code save PNG screenshots and short silent MKV recordings of pre-approved application windows (e.g. a Unity game) through OBS Studio's built-in obs-websocket 5.x.
 
-**The repository is still at the design and documentation stage.** There is no source code, `pyproject.toml`, dependency lock, test suite, or CI. Every product behavior in the docs is a design, and every test result is *not run*. There are no build, lint, or test commands yet. Don't invent any. Add them here once implementation and the lock land.
+**Local implementation candidate `0.1.0a1`; live acceptance pending.** Source, packaging, runtime/development hash locks and unit/fake-OBS tests exist. Use Python 3.14.5 x64 and run `.\.venv\Scripts\python.exe -I scripts/check.py` to build/install the wheel, test and lint. See [implementation evidence](docs/implementation/README.md) for actual results, supported candidate scope and unrun live gates. No published release or CI result is claimed.
 
 ## Where things live
 
