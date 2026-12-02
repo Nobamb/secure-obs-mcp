@@ -16,7 +16,6 @@ from secure_obs_mcp import __version__
 from secure_obs_mcp.application import Application
 from secure_obs_mcp.config import load_config
 from secure_obs_mcp.errors import ObsError
-from secure_obs_mcp.lock import ControllerLock
 
 SCHEMAS = {
     "obs_status": {"type": "object", "properties": {}, "additionalProperties": False},
@@ -64,23 +63,33 @@ def create_server(app: Application) -> Server:
         return types.ListToolsResult(tools=[types.Tool(name=name, inputSchema=schema)
                                            for name, schema in enabled.items()])
 
-    async def call_tool(ctx, params) -> types.CallToolResult:
+    async def invoke(name: str, arguments: dict) -> dict:
         try:
-            if params.name not in enabled:
-                raise ObsError("INVALID_ARGUMENT")
-            arguments = validate_arguments(params.name, {} if params.arguments is None else params.arguments, app.config)
             app.tool_deadline.set(time.monotonic() + 55)
             async with asyncio.timeout(55):
-                result = await app.call(params.name, arguments)
+                result = await app.call(name, arguments)
         except ObsError as error:
             result = error.result()
         except Exception:
             result = {"ok": False, "code": "STATE_UNKNOWN"}
         if app.audit:
             try:
-                await asyncio.to_thread(app.audit.write, params.name, app.approved.get(), result)
+                await app.storage_io(app.audit.write, name, app.approved.get(), result)
             except Exception:
                 result = {"ok": False, "code": "UNSAFE_PATH"}
+        return result
+
+    async def call_tool(ctx, params) -> types.CallToolResult:
+        try:
+            if params.name not in enabled:
+                raise ObsError("INVALID_ARGUMENT")
+            arguments = validate_arguments(params.name, {} if params.arguments is None else params.arguments, app.config)
+            async with app.control():
+                result = await invoke(params.name, arguments)
+        except ObsError as error:
+            result = error.result()
+        except Exception:
+            result = {"ok": False, "code": "STATE_UNKNOWN"}
         return types.CallToolResult(content=[types.TextContent(type="text", text=json.dumps(result))],
                                     structuredContent=result, isError=not result["ok"])
 
@@ -96,15 +105,12 @@ async def serve() -> None:
     except ObsError:
         config = None
     app = Application(config)
-    server = create_server(app)
-    controller = ControllerLock()
-    controller.acquire()
     try:
+        server = create_server(app)
         async with stdio_server() as (reader, writer):
             await server.run(reader, writer, server.create_initialization_options())
     finally:
         await app.close()
-        controller.close()
 
 
 def run() -> None:

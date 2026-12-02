@@ -63,11 +63,12 @@ def validate_png(uri: str) -> tuple[bytes, int, int]:
 
 
 class Capture:
-    def __init__(self, control: ObsClient, targets, storage, recording_guard):
+    def __init__(self, control: ObsClient, targets, storage, recording_guard, *, write=asyncio.to_thread):
         self.control = control
         self.targets = targets
         self.storage = storage
         self.recording_guard = recording_guard
+        self.write = write
 
     async def take(self, target: Target, arguments: dict, token, approved_state: dict) -> dict:
         if "GetSourceScreenshot" not in self.control.requests:
@@ -96,6 +97,6 @@ class Capture:
             raise ObsError("TARGET_CHANGED")
         record = await self.targets.outputs()
         self.recording_guard(target.id, record["outputActive"])
-        path, size = await asyncio.to_thread(self.storage.save_png, payload)
+        path, size = await self.write(self.storage.save_png, payload)
         return success("SCREENSHOT_SAVED", target_id=target.id, relative_path=path,
                        width=width, height=height, bytes=size)

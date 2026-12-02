@@ -20,7 +20,7 @@ This guide describes the local candidate's recovery contract. Fake-peer tests ex
 | `TARGET_CHANGED` | Open the approved profile and scene collection manually. Restore the registered source and window identity, and check Cut and its overrides before a new approval. |
 | `STREAM_ACTIVE` | Check streaming and virtual camera state in OBS. Resume capture attempts only after both outputs are inactive. |
 | `UNSAFE_PATH`, `DISK_LIMIT`, or `FILE_NOT_FINALIZED` | Verify the local NTFS root, folder permissions, free space, and OBS recording directory and MKV settings. Inspect the actual file locally. Preserve any existing files and avoid retrying until OBS state is known. |
-| `BUSY` | Identify the first client or tool using OBS. Check its session, stop any owned recording as appropriate, then close its MCP server before switching clients. |
+| `BUSY` | Check whether another MCP client is working, recording or saving its result. Retry after it finishes. If OBS is idle and `BUSY` persists, check whether any client is still running an older build and restart that client with the updated build. |
 | Approval or tool request times out | Check whether the local dialog was dismissed or expired. If the request may already have been sent, inspect OBS and query the existing session if known. Avoid replaying start, pause, resume or stop while the outcome is ambiguous. |
 | `STATE_UNKNOWN` after reconnect or manual change | Check OBS manually and follow the emergency stop procedure if needed. An active recording may have been started independently. |
 | `FINALIZING` or `SESSION_NOT_FOUND` | During finalization, query the same session again. If the ID expired or is unknown, use the local recording folder and OBS state. |

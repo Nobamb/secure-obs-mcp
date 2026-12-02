@@ -30,6 +30,7 @@ The candidate conservatively returns `policy_ready=false` from status; readiness
 - A finished result returns `session_id`, `state`, `end_reason`, `relative_path`, `bytes`, `limit_exceeded` and `playback_verified`. The final path appears only for a validated new MKV. `playback_verified` is false unless playback was actually checked.
 - `end_reason` is one of `USER_STOP`, `TIME_LIMIT`, `SIZE_LIMIT`, `DISK_LOW`, `SAFETY_CHANGE`, `OBS_STOPPED` or `SERVER_SHUTDOWN`.
 - `obs_record_status` and repeated `obs_record_stop` return the same result for a finished session without sending another `StopRecord`. Results and file-verification failures are retained locally for up to 24 hours and 100 entries and can be queried without OBS. During finalization no path is returned.
+- The OBS controller lock is held during tool execution and while an owned recording is starting, active, or finalizing. A concurrent request from a different process can return `BUSY`. Once the result is saved and the event connection is closed, another client can take control and reload the stored results on its existing MCP connection.
 - A disconnect, lost event, or ambiguous mutation invalidates control of the previous OBS recording. A reconnect cannot infer ownership from active state alone. [State machine](../../init/development-spec/feature-design.md#64-녹화-상태-머신)
 
 Illustrative tool result for a verified successful screenshot:

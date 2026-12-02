@@ -1,6 +1,7 @@
 """Continuously observed ownership, independent watchdog and terminal results."""
 
 import asyncio
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -60,6 +61,7 @@ class Recorder:
         self.safety_task: asyncio.Task | None = None
         self.start_task: asyncio.Task | None = None
         self.closing = False
+        self.on_control_change: Callable[[], None] = lambda: None
         self.obs.on_event = self.on_event
         self.obs.on_disconnect = self.disconnected
 
@@ -71,9 +73,19 @@ class Recorder:
             self.tasks.discard(completed)
             if not completed.cancelled():
                 completed.exception()
+            self.on_control_change()
 
         task.add_done_callback(done)
         return task
+
+    @property
+    def retains_control(self) -> bool:
+        return bool((self.current and self.current.state in ACTIVE_STATES)
+                    or any(not task.done() for task in self.tasks))
+
+    async def drain(self) -> None:
+        while self.tasks:
+            await asyncio.gather(*self.tasks, return_exceptions=True)
 
     def disconnected(self) -> None:
         session = self.current
@@ -85,6 +97,7 @@ class Recorder:
         session.state = "UNKNOWN"
         session.started.set()
         session.stopped.set()
+        self.on_control_change()
 
     def on_event(self, event: dict) -> None:
         session = self.current
@@ -417,8 +430,7 @@ class Recorder:
                     await asyncio.shield(self.start_task)
             if self.current and self.current.owned and self.current.state in OWNED_STATES:
                 await self.stop(self.current.id, "SERVER_SHUTDOWN")
-            while self.tasks:
-                await asyncio.gather(*list(self.tasks), return_exceptions=True)
+            await self.drain()
         finally:
             if self.watchdog:
                 self.watchdog.cancel()

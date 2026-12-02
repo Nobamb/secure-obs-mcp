@@ -1,5 +1,9 @@
 import time
 import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+import win32event
 
 from secure_obs_mcp.consent import Approval, binding, display_text
 from secure_obs_mcp.errors import ObsError
@@ -26,12 +30,18 @@ class ConsentTests(unittest.TestCase):
         self.assertEqual(display_text("text\n\x1bcontrol"), "textcontrol")
 
     def test_two_controllers_T15(self):
-        first, second = ControllerLock(), ControllerLock()
-        try:
-            first.acquire()
-            with self.assertRaises(ObsError) as error:
+        name = "Local\\SecureObsMcp-Test-" + uuid4().hex
+        create_mutex = win32event.CreateMutex
+        with patch.object(win32event, "CreateMutex",
+                          side_effect=lambda attrs, owner, _: create_mutex(attrs, owner, name)):
+            first, second = ControllerLock(), ControllerLock()
+            try:
+                first.acquire()
+                with self.assertRaises(ObsError) as error:
+                    second.acquire()
+                self.assertEqual(error.exception.code, "BUSY")
+                first.close()
                 second.acquire()
-            self.assertEqual(error.exception.code, "BUSY")
-        finally:
-            second.close()
-            first.close()
+            finally:
+                second.close()
+                first.close()
