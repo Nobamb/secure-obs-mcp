@@ -1,4 +1,4 @@
-"""Windows per-user/OBS-instance mutex, held for the complete server lifetime."""
+"""Exclusive Windows per-user/OBS-instance control mutex."""
 
 import os
 

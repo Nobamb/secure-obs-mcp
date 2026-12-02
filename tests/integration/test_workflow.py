@@ -13,6 +13,7 @@ from secure_obs_mcp.output_profile import PROFILE_KEYS
 
 from integration.fake_obs import FakeObs
 from integration.test_targets import enrolled_config, target_responses
+from mutex_fixture import isolated_mutex_bootstrap
 from unit.test_capture import png_uri
 
 
@@ -68,29 +69,44 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
 
                 async def stop(socket, data):
                     peer.active = False
-                    path = root / "recordings" / "synthetic.mkv"
+                    stop_count = sum(request == "StopRecord" for request, _ in peer.calls)
+                    path = root / "recordings" / f"synthetic-{stop_count}.mkv"
                     path.write_bytes(b"\x1a\x45\xdf\xa3matroska-synthetic-not-playable")
                     await peer.event(socket, "STOPPED", str(path))
                     return {"outputPath": str(path)}
 
                 peer.responses.update(GetProfileParameter=profile, StartRecord=start, StopRecord=stop)
-                bootstrap = textwrap.dedent(f"""
+                finalizing = root / "finalizing"
+                allow_save = root / "allow-save"
+                bootstrap = isolated_mutex_bootstrap() + textwrap.dedent(f"""
+                    import asyncio
+                    from pathlib import Path
                     import time
                     import secure_obs_mcp.obs_client as transport
                     import secure_obs_mcp.application as application
                     import secure_obs_mcp.targets as targets
                     from secure_obs_mcp.consent import Consent, Approval, binding
                     from secure_obs_mcp.server import run
+                    from secure_obs_mcp.storage import Storage
                     async def dial(*, png):
                         return await transport.NoRedirectConnect(
                             'ws://127.0.0.1:{peer.port}', proxy=None, compression=None,
                             subprotocols=['obswebsocket.json'], max_size=(44 if png else 1)*1024**2)
                     async def synthetic_approval(self, operation, arguments, state, **kwargs):
                         return Approval(binding(operation, arguments, state), time.monotonic()+30)
+                    finalize_mkv = Storage.finalize_mkv
+                    async def wait_for_save(self, path, before):
+                        if Path(path).name == 'synthetic-1.mkv':
+                            Path({str(finalizing)!r}).touch()
+                            async with asyncio.timeout(10):
+                                while not Path({str(allow_save)!r}).exists():
+                                    await asyncio.sleep(0.05)
+                        return await finalize_mkv(self, path, before)
                     transport.open_loopback = dial
                     application.read_password = lambda: 'synthetic-password'
                     targets.inspect_window = lambda expected: {{'hwnd': 1, 'pid': 2, 'created': 'synthetic'}}
                     Consent.request = synthetic_approval
+                    Storage.finalize_mkv = wait_for_save
                     run()
                 """)
 
@@ -114,7 +130,9 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                         return
                     while True:
                         raw = await asyncio.wait_for(process.stdout.readline(), 15)
-                        self.assertTrue(raw, "MCP child closed unexpectedly")
+                        if not raw:
+                            stderr = (await process.stderr.read()).decode()
+                            self.fail(f"MCP child closed unexpectedly: {stderr.strip()}")
                         messages.append(raw.decode())
                         response = json.loads(raw)
                         if response.get("id") == identifier:
@@ -130,14 +148,23 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     result = await rpc(process, identifier, "tools/call", {"name": name, "arguments": arguments})
                     return result.get("structuredContent") or json.loads(result["content"][0]["text"])
 
+                async def close(process):
+                    process.stdin.close()
+                    await asyncio.wait_for(process.wait(), 15)
+                    return (await process.stderr.read()).decode()
+
                 process = await launch()
+                second = None
                 try:
                     await initialize(process)
                     second = await launch()
-                    second.stdin.close()
-                    await asyncio.wait_for(second.wait(), 10)
-                    self.assertEqual(second.returncode, 1)
-                    self.assertEqual((await second.stderr.read()).decode().strip(), "BUSY")
+                    await initialize(second)
+                    self.assertEqual(len((await rpc(second, 2, "tools/list", {}))["tools"]), 9)
+                    self.assertTrue((await call(second, 3, "obs_list_targets", {}))["ok"])
+                    self.assertFalse(peer.calls)
+                    self.assertTrue((await call(second, 4, "obs_status", {}))["connected"])
+                    missing = await call(second, 9, "obs_record_status", {"session_id": "0" * 32})
+                    self.assertEqual(missing["code"], "SESSION_NOT_FOUND")
                     tools = await rpc(process, 2, "tools/list", {})
                     self.assertEqual(len(tools["tools"]), 9)
                     denied = await call(process, 3, "obs_screenshot", {"target_id": "test", "confirmed": True})
@@ -150,33 +177,53 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     started = await call(process, 5, "obs_record_start", {"target_id": "test", "duration_seconds": 1})
                     self.assertEqual(started["state"], "RECORDING", started)
                     sid = started["session_id"]
+                    before_busy = len(peer.calls)
+                    self.assertEqual(await call(second, 10, "obs_record_start",
+                                                {"target_id": "test", "duration_seconds": 1}),
+                                     {"ok": False, "code": "BUSY"})
+                    self.assertEqual(len(peer.calls), before_busy)
+                    # Let the watchdog finish without polling from the recording client.
+                    # Both stdio processes must stay connected through the handoff.
+                    try:
+                        async with asyncio.timeout(10):
+                            while not finalizing.exists():
+                                await asyncio.sleep(0.05)
+                        status = await call(second, 11, "obs_record_status", {"session_id": sid})
+                        self.assertEqual(status, {"ok": False, "code": "BUSY"})
+                    finally:
+                        allow_save.touch()
                     for index in range(30):
                         await asyncio.sleep(0.15)
-                        final = await call(process, 10 + index, "obs_record_status", {"session_id": sid})
+                        final = await call(second, 20 + index, "obs_record_status", {"session_id": sid})
                         if final.get("state") == "FINISHED":
                             break
                     self.assertEqual(final["end_reason"], "TIME_LIMIT", final)
                     self.assertFalse(final["playback_verified"])
                     self.assertEqual(await call(process, 50, "obs_record_stop", {"session_id": sid}), final)
                     self.assertEqual(sum(r == "StopRecord" for r, _ in peer.calls), 1)
-                finally:
-                    process.stdin.close()
-                    await asyncio.wait_for(process.wait(), 15)
-                    stderr = (await process.stderr.read()).decode()
-                    self.assertEqual(process.returncode, 0, stderr)
-                call_count = len(peer.calls)
-                process = await launch()
-                try:
-                    await initialize(process)
-                    self.assertEqual(await call(process, 2, "obs_record_status", {"session_id": sid}), final)
-                    self.assertEqual(await call(process, 3, "obs_record_stop", {"session_id": sid}), final)
+                    next_recording = await call(second, 51, "obs_record_start",
+                                                {"target_id": "test", "duration_seconds": 30})
+                    self.assertEqual(next_recording["state"], "RECORDING", next_recording)
+                    next_id = next_recording["session_id"]
+                    manual = await call(second, 52, "obs_record_stop", {"session_id": next_id})
+                    self.assertEqual(manual["end_reason"], "USER_STOP", manual)
+                    self.assertEqual(await call(process, 53, "obs_record_status", {"session_id": next_id}),
+                                     manual)
+                    self.assertEqual(await call(process, 54, "obs_record_status", {"session_id": sid}), final)
+                    self.assertTrue(process.returncode is None and second.returncode is None)
+                    call_count = len(peer.calls)
+                    self.assertEqual(await call(second, 5, "obs_record_status", {"session_id": sid}), final)
+                    self.assertEqual(await call(second, 6, "obs_record_stop", {"session_id": sid}), final)
                     self.assertEqual(len(peer.calls), call_count)  # Offline terminal queries.
                 finally:
-                    process.stdin.close()
-                    await asyncio.wait_for(process.wait(), 15)
-                    stderr += (await process.stderr.read()).decode()
+                    stderr = await close(process)
+                    if second is not None:
+                        second_stderr = await close(second)
+                        self.assertEqual(second.returncode, 0, second_stderr)
+                        stderr += second_stderr
+                    self.assertEqual(process.returncode, 0, stderr)
                 output = "".join(messages) + stderr + (root / "logs" / "audit.jsonl").read_text()
                 for secret in ("synthetic-password", "C:\\Synthetic", str(root), "imageData", "base64,", "TestClass"):
                     self.assertNotIn(secret, output)
                 self.assertEqual(sum(r == "GetSourceScreenshot" for r, _ in peer.calls), 1)
-                self.assertEqual([x["eventSubscriptions"] for x in peer.identifies], [64, 0])
+                self.assertEqual([x["eventSubscriptions"] for x in peer.identifies].count(0), 1)

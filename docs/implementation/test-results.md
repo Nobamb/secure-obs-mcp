@@ -1,5 +1,9 @@
 # Local candidate test results
 
+On 2026-12-02 KST, the installed-wheel check on Windows passed all 46 tests, Ruff and whitespace checks. The T15 regression kept two stdio MCP servers connected to fake OBS. It returned `BUSY` during recording and file finalization, then handed off OBS control and made the saved result available through the existing connections after both automatic and manual stops. Live OBS handoff and cross-Windows-session checks remain pending. [Controller lock lesson](../../init/rules/lessons/2026-12-02-installed-controller-lock.md)
+
+## 2026-11-28 to 2026-11-29 baseline
+
 Product `0.1.0a1`, uncommitted working tree based on `ba41310`. Runs began 2026-11-28 UTC and continued 2026-11-29 KST. Environment: Windows 11 build **10.0.26300**, AMD64, CPython **3.14.5**, MCP SDK **2.3.0**, websockets **15.0.1**, Pillow **13.0.0**. Fake OBS advertises 33.0.3/5.6.3/RPC 1; these are synthetic values, not detected live versions. MCP stdio tests negotiate **2025-11-25**.
 
 Command: `.\.venv\Scripts\python.exe -I scripts/check.py`.

@@ -1,6 +1,6 @@
 # Register a local MCP client
 
-These registration examples require a built and installed module. Verify the exact option names and effective tool timeouts against the chosen client versions. Register only one active client at a time. A second server for the same OBS instance should return `BUSY`.
+These registration examples require a built and installed module. Verify the exact option names and effective tool timeouts against the chosen client versions. Multiple clients can stay connected to MCP. OBS control is exclusive while a tool call or recording is in progress.
 
 ## Enroll settings and credentials
 
@@ -33,4 +33,4 @@ Use `/mcp` in the local session to inspect connection status. Confirm the effect
 
 ## Validate and switch clients
 
-The absolute interpreter path and Python `-I` select the installed module from the dedicated environment even if the project has a same-named module. Verify this behavior in the release test environment. Check `obs_status` and run the capture smoke test in each client separately. Stop or finish any owned recording and close the first client's server before using the second. Keep the client's normal approval settings. The server's local approval is an independent step.
+The absolute interpreter path and Python `-I` select the installed module from the dedicated environment even if the project has a same-named module. Verify this behavior in the release test environment. Check `obs_status` and run the capture smoke test in each client separately. When a tool returns `BUSY`, wait for the other operation or for recording finalization to finish, then retry on the same connection. Reload each client once after upgrading from a build that held the lock for the server's lifetime. Keep the client's normal approval settings. The server's local approval is an independent step.
