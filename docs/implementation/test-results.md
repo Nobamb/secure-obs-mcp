@@ -1,5 +1,16 @@
 # Local candidate test results
 
+The 2026-12-03 Codex stop-confirmation candidate passed 49 unit and fake-OBS tests on Windows x64 with CPython 3.14.5. The new regression reproduced `STATE_UNKNOWN` on the previous wheel and passed on the separately installed, hash-checked candidate. The mock reports STOPPED before the output becomes inactive. The test confirms one stop request and finalization only after both observations. Missing stop events, continuing active output, and replacement recordings stay unconfirmed (T14/T21). Local approval accepts only the exact successful reply from its subprocess. Cancellation closes that process and the watchdog continues to enforce the recording deadline (T05/T23).
+
+Live follow-up on OBS 33.0.3 / WebSocket 5.7.6: a locally approved Codex three-second recording finished as `FINISHED / TIME_LIMIT`. The MKV was about 3.02 seconds and decoded successfully. The result retained `limit_exceeded=true`. The Claude connection read the same final result after the Codex recording ended. After switching the Codex registration, a new stdio connection verified the installed wheel and loaded the enrolled target. This was a short recovery check (T10/T15/T18/T21), with the complete live acceptance suite still pending.
+
+On 2026-12-03 KST, Windows x64 and CPython 3.14.5 ran `python -I -m unittest discover -s tests` against separate offline, hash-checked environments for main `fc06257` and the local diagnostic change. Each passed 46 tests. Ruff and `git diff --check` passed. The restricted run hit directory-handle and synthetic Credential Manager failures on both builds. The rerun with normal Windows access passed both suites.
+
+- **T06, T12, T19, T24** — Extended the existing fake-OBS and synthetic Windows tests to assert the diagnostic reason for profile, scene collection, program and registered scenes, source, audio, transition and window checks. Wrong collection preceded a renamed-window result in stdio. Neither failure sent `StartRecord`.
+- **T15, T16, T27** — Both installed builds passed the existing two-server control handoff and isolated-launch tests. The diagnostic build returned the same fixed reason and message in the structured and text responses. Its audit retained the base code and recorded no approval, and the synthetic private collection value stayed out of the responses and logs.
+
+These diagnostic results cover the offline run. See the live follow-up above for Unity recovery and Codex registration. [Diagnostic issue](https://github.com/Nobamb/secure-obs-mcp/issues/51) · [Installation follow-up](https://github.com/Nobamb/secure-obs-mcp/issues/54)
+
 On 2026-12-02 KST, the installed-wheel check on Windows passed all 46 tests, Ruff and whitespace checks. The T15 regression kept two stdio MCP servers connected to fake OBS. It returned `BUSY` during recording and file finalization, then handed off OBS control and made the saved result available through the existing connections after both automatic and manual stops. Live OBS handoff and cross-Windows-session checks remain pending. [Controller lock lesson](../../init/rules/lessons/2026-12-02-installed-controller-lock.md)
 
 ## 2026-11-28 to 2026-11-29 baseline

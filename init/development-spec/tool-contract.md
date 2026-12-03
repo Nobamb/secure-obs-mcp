@@ -53,3 +53,5 @@ OBS 공식 사양 및 `GetVersion.availableRequests`에서 실제 지원 여부�
 ```
 
 오류 코드 예: `OBS_UNAVAILABLE`, `AUTH_REQUIRED`, `AUTH_FAILED`, `UNSUPPORTED_RPC`, `TARGET_NOT_ALLOWED`, `TARGET_CHANGED`, `USER_DENIED`, `APPROVAL_TIMEOUT`, `STREAM_ACTIVE`, `RECORDING_NOT_OWNED`, `UNSAFE_PATH`, `DISK_LIMIT`, `BUSY`, `STATE_UNKNOWN`, `FILE_NOT_FINALIZED`. 예외 스택이나 원시 인증·설정 데이터를 반환하지 않는다. 파일 경로가 필요한 사용자는 로컬 루트와 상대 경로를 결합한다.
+
+대상 검증이 실패한 위치를 확인할 수 있으면 기존 `TARGET_CHANGED` 코드에 허용된 고정 `reason`과 로컬 복구 안내 `message`를 추가한다. 복수 불일치에서는 처음 실패한 검사만 반환한다. 응답과 감사 로그에서 실제 설정값 및 OBS 오류 원문을 제외하고 감사 로그는 상위 코드만 기록한다. [구현된 진단 목록](../../docs/reference/error-codes.md#target-validation-details)

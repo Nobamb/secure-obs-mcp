@@ -202,7 +202,7 @@ class Application:
                 try:
                     await self.targets.await_selected(target)
                 except TimeoutError:
-                    raise ObsError("TARGET_CHANGED") from None
+                    raise ObsError("TARGET_CHANGED", reason="TRANSITION_MISMATCH") from None
                 await self.targets.verify(target, idle=True)
                 return success(target_id=target.id)
             finally:
