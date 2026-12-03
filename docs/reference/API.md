@@ -22,7 +22,9 @@ The proposed tool result includes boolean `ok`, stable string `code`, and the fi
 
 Omitting `width` uses the source dimensions within the PNG limits. Omitting `duration_seconds` uses the configured maximum. Local approval applies to one request and expires on cancellation or timeout. The approval dialog shows the target, operation, storage destination, and relevant limits. Capture does not implicitly switch scenes. Use the approved selection tool before capture if needed. [Settings and limits](CONFIGURATION.md) · [Errors and statuses](error-codes.md)
 
-The candidate conservatively returns `policy_ready=false` from status; readiness is established per operation and no live-compatible build is claimed. Arbitrary upstream version text is replaced with `unverified`. Only [OBS 33.0.3 target/profile semantics](../implementation/profile-mapping.md) are enabled. A confirmed stop event on the uninterrupted control connection may replace a lost stop response; inactive status and file validation remain required. A disconnect or other ambiguous mutation yields `STATE_UNKNOWN`, and mutations are never retried.
+Some `TARGET_CHANGED` responses include a fixed `reason` and `message` in both structured and text output. Use the reason to guide local recovery, and handle the top-level code when the optional fields are absent. [Target validation details](error-codes.md#target-validation-details)
+
+The candidate conservatively returns `policy_ready=false` from status; readiness is established per operation and no live-compatible build is claimed. Arbitrary upstream version text is replaced with `unverified`. Only [OBS 33.0.3 target/profile semantics](../implementation/profile-mapping.md) are enabled. After sending `StopRecord` once, the server waits for the stop event and confirms inactive output within bounded windows before validating the file. A confirmed stop event on the uninterrupted control connection can replace a lost response. A disconnect, a replacement recording, or an unconfirmed stop yields `STATE_UNKNOWN`. Mutations are never retried.
 
 ## Recording results
 

@@ -15,6 +15,9 @@ from secure_obs_mcp.targets import bool_field
 
 OWNED_STATES = {"RECORDING", "PAUSED"}
 ACTIVE_STATES = {"STARTING", "RECORDING", "PAUSED", "STOPPING", "FINALIZING"}
+STOP_EVENT_TIMEOUT = 5.0
+STOP_STATUS_TIMEOUT = 5.0
+STOP_STATUS_INTERVAL = 0.05
 
 
 @dataclass
@@ -329,6 +332,8 @@ class Recorder:
             if path is not None and (not isinstance(path, str) or not path):
                 raise ObsError("FILE_NOT_FINALIZED")
             session.response_path = path
+            # OBS can acknowledge StopRecord before the frontend reports STOPPED.
+            await asyncio.wait_for(session.stopped.wait(), STOP_EVENT_TIMEOUT)
             return await self._finish(session)
         except Exception:
             self.unknown(session)
@@ -341,10 +346,17 @@ class Recorder:
 
     async def _finish(self, session: Session) -> dict:
         try:
-            status = await self.obs.request("GetRecordStatus")
-            if (session.state == "UNKNOWN" or session.generation != self.obs.generation
-                    or bool_field(status, "outputActive")):
-                raise ObsError("STATE_UNKNOWN")
+            # The frontend can report STOPPED before the recording output is inactive.
+            async with asyncio.timeout(STOP_STATUS_TIMEOUT):
+                while session.state != "UNKNOWN" and session.generation == self.obs.generation:
+                    status = await self.obs.request("GetRecordStatus")
+                    if session.state == "UNKNOWN" or session.generation != self.obs.generation:
+                        raise ObsError("STATE_UNKNOWN")
+                    if not bool_field(status, "outputActive"):
+                        break
+                    await asyncio.sleep(STOP_STATUS_INTERVAL)
+                else:
+                    raise ObsError("STATE_UNKNOWN")
         except Exception:
             self.unknown(session)
             return self.view(session)

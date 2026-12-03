@@ -8,7 +8,8 @@ These codes classify the local candidate's tool outcomes. MCP protocol errors fr
 | `OBS_UNAVAILABLE` | OBS is not reachable or disconnected. Check OBS and the loopback configuration. |
 | `AUTH_REQUIRED` / `AUTH_FAILED` | Missing challenge or credentials rejected. Check authenticated WebSocket and the local credential registration. |
 | `UNSUPPORTED_RPC` | Missing tested capability or setting. Check the OBS build and release compatibility. |
-| `TARGET_NOT_ALLOWED` / `TARGET_CHANGED` | Target ID is absent from the allowlist, or the actual profile, scene, source or window differs. Inspect the dedicated OBS profile and preview. |
+| `TARGET_NOT_ALLOWED` | Target ID is absent from the allowlist. Use a registered target or ask the user to enroll it locally. |
+| `TARGET_CHANGED` | Target validation failed or its state changed. Use the fixed diagnostic fields below when present. |
 | `USER_DENIED` / `APPROVAL_TIMEOUT` | Local consent rejected, cancelled, unavailable, or expired. Inspect the target and make a new request when ready. |
 | `STREAM_ACTIVE` | OBS stream or virtual camera is active. Keep output control in OBS. |
 | `RECORDING_NOT_OWNED` | The active recording has no confirmed owner through this session. Inspect it in OBS. |
@@ -20,4 +21,28 @@ These codes classify the local candidate's tool outcomes. MCP protocol errors fr
 | `FINALIZING` | Status while a confirmed stop result is being validated. Query the same session later. |
 | `FILE_NOT_FINALIZED` | OBS stopped but no valid new MKV was confirmed. Inspect files locally. The tool exposes no path for this result. |
 
-See [troubleshooting](../TROUBLESHOOTING.md) for safe local recovery steps.
+## Target validation details
+
+`TARGET_CHANGED` can include a machine-readable `reason` and a fixed `message` with a local recovery step. Clients should continue to handle the top-level `code`. A state change across approval or a result without a reason calls for a fresh local review before another request.
+
+| Reason | Validation that failed |
+|---|---|
+| `PROFILE_MISMATCH` | Active OBS profile |
+| `SCENE_COLLECTION_MISMATCH` | Active OBS scene collection |
+| `PROGRAM_SCENE_MISMATCH` | Active program scene when the operation requires it |
+| `REGISTERED_SCENE_MISMATCH` | Registered scene identity in the collection |
+| `SOURCE_MISMATCH` | Scene items, enabled source, or allowed input identities |
+| `SOURCE_FILTER_MISMATCH` | Filter policy for the registered scene or source |
+| `SOURCE_SETTINGS_MISMATCH` | Effective capture source settings |
+| `SOURCE_WINDOW_MISMATCH` | OBS source's exact window selector |
+| `AUDIO_POLICY_MISMATCH` | Capture audio, global input, source mute, or track policy |
+| `TRANSITION_MISMATCH` | Cut and override policy, or confirmation of a completed scene switch |
+| `WINDOW_TITLE_NOT_FOUND` | Exact registered title could not be confirmed |
+| `WINDOW_AMBIGUOUS` | Multiple Windows title candidates |
+| `WINDOW_NOT_VISIBLE` | Registered window is hidden, minimized, cloaked, or has no visible client area |
+| `WINDOW_IDENTITY_MISMATCH` | Windows class or executable differs |
+| `WINDOW_UNVERIFIED` | Windows identity or visibility could not be verified |
+
+The validator reports the first failed check. It checks supported OBS and output status first, then profile, collection, scene, source policy and Windows identity. A collection mismatch can therefore mask a window mismatch until the registered collection is restored. Recording output parameter and directory checks use `UNSUPPORTED_RPC` or `UNSAFE_PATH`.
+
+The diagnostic fields carry no configured or observed identifiers, settings, paths, or raw OBS text. Audit events retain the top-level code. [Local recovery steps](../TROUBLESHOOTING.md#recover-from-target-validation-failures)

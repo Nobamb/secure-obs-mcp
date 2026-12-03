@@ -30,23 +30,29 @@ def inspect_window(expected: WindowIdentity) -> dict:
         matches = []
         win32gui.EnumWindows(lambda hwnd, _: matches.append(hwnd)
                              if win32gui.GetWindowText(hwnd).casefold() == expected.title.casefold() else None, None)
+        if not matches:
+            raise ObsError("TARGET_CHANGED", reason="WINDOW_TITLE_NOT_FOUND")
         if len(matches) != 1:
-            raise ObsError("TARGET_CHANGED")
+            raise ObsError("TARGET_CHANGED", reason="WINDOW_AMBIGUOUS")
         hwnd = matches[0]
-        if (not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd)
-                or win32gui.GetWindowText(hwnd) != expected.title
-                or win32gui.GetClassName(hwnd) != expected.class_name):
-            raise ObsError("TARGET_CHANGED")
+        if not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd):
+            raise ObsError("TARGET_CHANGED", reason="WINDOW_NOT_VISIBLE")
+        if win32gui.GetWindowText(hwnd) != expected.title:
+            raise ObsError("TARGET_CHANGED", reason="WINDOW_TITLE_NOT_FOUND")
+        if win32gui.GetClassName(hwnd) != expected.class_name:
+            raise ObsError("TARGET_CHANGED", reason="WINDOW_IDENTITY_MISMATCH")
         left, top, right, bottom = win32gui.GetClientRect(hwnd)
         if right <= left or bottom <= top:
-            raise ObsError("TARGET_CHANGED")
+            raise ObsError("TARGET_CHANGED", reason="WINDOW_NOT_VISIBLE")
         cloaked = wintypes.DWORD()
         dwm = ctypes.WinDLL("dwmapi", use_last_error=True)
         dwm.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD,
                                              ctypes.c_void_p, wintypes.DWORD]
         dwm.DwmGetWindowAttribute.restype = ctypes.c_long
-        if dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)) != 0 or cloaked.value:
-            raise ObsError("TARGET_CHANGED")
+        if dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)) != 0:
+            raise ObsError("TARGET_CHANGED", reason="WINDOW_UNVERIFIED")
+        if cloaked.value:
+            raise ObsError("TARGET_CHANGED", reason="WINDOW_NOT_VISIBLE")
         _, pid = win32process.GetWindowThreadProcessId(hwnd)
         handle = win32api.OpenProcess(0x1000, False, pid)
         try:
@@ -58,9 +64,9 @@ def inspect_window(expected: WindowIdentity) -> dict:
             path = ctypes.create_unicode_buffer(32768)
             length = wintypes.DWORD(len(path))
             if not query(int(handle), 0, path, ctypes.byref(length)):
-                raise ObsError("TARGET_CHANGED")
+                raise ObsError("TARGET_CHANGED", reason="WINDOW_UNVERIFIED")
             if ntpath.normcase(path.value) != ntpath.normcase(expected.executable):
-                raise ObsError("TARGET_CHANGED")
+                raise ObsError("TARGET_CHANGED", reason="WINDOW_IDENTITY_MISMATCH")
             created = win32process.GetProcessTimes(handle)["CreationTime"].isoformat()
         finally:
             handle.Close()
@@ -68,7 +74,7 @@ def inspect_window(expected: WindowIdentity) -> dict:
     except ObsError:
         raise
     except Exception:
-        raise ObsError("TARGET_CHANGED") from None
+        raise ObsError("TARGET_CHANGED", reason="WINDOW_UNVERIFIED") from None
 
 
 class Targets:
@@ -93,17 +99,18 @@ class Targets:
             raise ObsError("UNSUPPORTED_RPC")
         await self.outputs(idle=idle)
         profile = await self.obs.request("GetProfileList")
+        if profile.get("currentProfileName") != self.config.policy.profile:
+            raise ObsError("TARGET_CHANGED", reason="PROFILE_MISMATCH")
         collection = await self.obs.request("GetSceneCollectionList")
-        if (profile.get("currentProfileName") != self.config.policy.profile
-                or collection.get("currentSceneCollectionName") != self.config.policy.scene_collection):
-            raise ObsError("TARGET_CHANGED")
+        if collection.get("currentSceneCollectionName") != self.config.policy.scene_collection:
+            raise ObsError("TARGET_CHANGED", reason="SCENE_COLLECTION_MISMATCH")
         program = await self.obs.request("GetCurrentProgramScene")
         if active and (program.get("sceneUuid") != target.scene_uuid or program.get("sceneName") != target.scene):
-            raise ObsError("TARGET_CHANGED")
+            raise ObsError("TARGET_CHANGED", reason="PROGRAM_SCENE_MISMATCH")
         scenes = await self.obs.request("GetSceneList")
         if not any(s.get("sceneUuid") == target.scene_uuid and s.get("sceneName") == target.scene
                    for s in scenes.get("scenes", []) if isinstance(s, dict)):
-            raise ObsError("TARGET_CHANGED")
+            raise ObsError("TARGET_CHANGED", reason="REGISTERED_SCENE_MISMATCH")
         items = await self.obs.request("GetSceneItemList", {"sceneUuid": target.scene_uuid})
         entries = items.get("sceneItems")
         if (not isinstance(entries, list) or len(entries) != 1 or not isinstance(entries[0], dict)
@@ -112,40 +119,45 @@ class Targets:
                 or entries[0].get("isGroup", True) is not None
                 or entries[0].get("sceneItemEnabled") is not True
                 or entries[0].get("inputKind") != target.input_kind):
-            raise ObsError("TARGET_CHANGED")
+            raise ObsError("TARGET_CHANGED", reason="SOURCE_MISMATCH")
         inputs = await self.obs.request("GetInputList")
         allowed = {t.source_uuid: t for t in self.config.targets}
         if not isinstance(inputs.get("inputs"), list):
-            raise ObsError("TARGET_CHANGED")
+            raise ObsError("TARGET_CHANGED", reason="SOURCE_MISMATCH")
         for entry in inputs["inputs"]:
+            if not isinstance(entry, dict):
+                raise ObsError("TARGET_CHANGED", reason="SOURCE_MISMATCH")
             registered = allowed.get(entry.get("inputUuid"))
             if (not registered or entry.get("inputKind") != registered.input_kind
                     or entry.get("inputName") != registered.source):
-                raise ObsError("TARGET_CHANGED")
+                raise ObsError("TARGET_CHANGED", reason="SOURCE_MISMATCH")
         for source_uuid in (target.source_uuid, target.scene_uuid):
             filters = await self.obs.request("GetSourceFilterList", {"sourceUuid": source_uuid})
             if filters.get("filters") != []:
-                raise ObsError("TARGET_CHANGED")
+                raise ObsError("TARGET_CHANGED", reason="SOURCE_FILTER_MISMATCH")
         defaults = await self.obs.request("GetInputDefaultSettings", {"inputKind": target.input_kind})
         settings = await self.obs.request("GetInputSettings", {"inputUuid": target.source_uuid})
         if (settings.get("inputKind") != target.input_kind
                 or not isinstance(defaults.get("defaultInputSettings"), dict)
                 or not isinstance(settings.get("inputSettings"), dict)):
-            raise ObsError("TARGET_CHANGED")
+            raise ObsError("TARGET_CHANGED", reason="SOURCE_SETTINGS_MISMATCH")
         effective = {**defaults["defaultInputSettings"], **settings["inputSettings"]}
-        if (effective != target.input_settings or effective.get("window") != obs_window_key(target.window)
-                or effective.get("priority") != 1 or effective.get("capture_audio", False) is not False):
-            raise ObsError("TARGET_CHANGED")
+        if effective.get("window") != obs_window_key(target.window):
+            raise ObsError("TARGET_CHANGED", reason="SOURCE_WINDOW_MISMATCH")
+        if effective.get("capture_audio", False) is not False:
+            raise ObsError("TARGET_CHANGED", reason="AUDIO_POLICY_MISMATCH")
+        if effective != target.input_settings or effective.get("priority") != 1:
+            raise ObsError("TARGET_CHANGED", reason="SOURCE_SETTINGS_MISMATCH")
         special = await self.obs.request("GetSpecialInputs")
         special_keys = {"desktop1", "desktop2", "mic1", "mic2", "mic3", "mic4"}
         if set(special) != special_keys or any(v not in (None, "") for v in special.values()):
-            raise ObsError("TARGET_CHANGED")
+            raise ObsError("TARGET_CHANGED", reason="AUDIO_POLICY_MISMATCH")
         mute = await self.obs.request("GetInputMute", {"inputUuid": target.source_uuid})
         tracks = await self.obs.request("GetInputAudioTracks", {"inputUuid": target.source_uuid})
         if (mute.get("inputMuted") is not True or not isinstance(tracks.get("inputAudioTracks"), dict)
                 or set(tracks["inputAudioTracks"]) != {str(i) for i in range(1, 7)}
                 or any(v is not False for v in tracks["inputAudioTracks"].values())):
-            raise ObsError("TARGET_CHANGED")
+            raise ObsError("TARGET_CHANGED", reason="AUDIO_POLICY_MISMATCH")
         transition = await self.obs.request("GetCurrentSceneTransition")
         override = await self.obs.request("GetSceneSceneTransitionOverride", {"sceneUuid": target.scene_uuid})
         cursor = await self.obs.request("GetCurrentSceneTransitionCursor")
@@ -153,7 +165,7 @@ class Targets:
                 or override.get("transitionName") not in (None, "")
                 or type(cursor.get("transitionCursor")) not in (int, float)
                 or cursor["transitionCursor"] != 1.0):
-            raise ObsError("TARGET_CHANGED")
+            raise ObsError("TARGET_CHANGED", reason="TRANSITION_MISMATCH")
         window = await asyncio.to_thread(inspect_window, target.window)
         return {"generation": self.obs.generation, "target_id": target.id,
                 "program": program, "window": window, "settings": effective}
@@ -170,4 +182,4 @@ class Targets:
                     and cursor["transitionCursor"] == 1.0):
                 return
             await asyncio.sleep(0.05)
-        raise ObsError("TARGET_CHANGED")
+        raise ObsError("TARGET_CHANGED", reason="TRANSITION_MISMATCH")
