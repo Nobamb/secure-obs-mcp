@@ -1,6 +1,7 @@
 """Continuously observed ownership, independent watchdog and terminal results."""
 
 import asyncio
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -14,7 +15,8 @@ from secure_obs_mcp.targets import bool_field
 
 OWNED_STATES = {"RECORDING", "PAUSED"}
 ACTIVE_STATES = {"STARTING", "RECORDING", "PAUSED", "STOPPING", "FINALIZING"}
-OUTPUT_EVENT_TIMEOUT = 5.0
+PAUSE_EVENT_TIMEOUT = 5.0
+STOP_EVENT_TIMEOUT = 5.0
 STOP_STATUS_TIMEOUT = 5.0
 STOP_STATUS_INTERVAL = 0.05
 
@@ -64,6 +66,7 @@ class Recorder:
         self.safety_task: asyncio.Task | None = None
         self.start_task: asyncio.Task | None = None
         self.closing = False
+        self.on_control_change: Callable[[], None] = lambda: None
         self.obs.on_event = self.on_event
         self.obs.on_disconnect = self.disconnected
 
@@ -75,9 +78,19 @@ class Recorder:
             self.tasks.discard(completed)
             if not completed.cancelled():
                 completed.exception()
+            self.on_control_change()
 
         task.add_done_callback(done)
         return task
+
+    @property
+    def retains_control(self) -> bool:
+        return bool((self.current and self.current.state in ACTIVE_STATES)
+                    or any(not task.done() for task in self.tasks))
+
+    async def drain(self) -> None:
+        while self.tasks:
+            await asyncio.gather(*self.tasks, return_exceptions=True)
 
     def disconnected(self) -> None:
         session = self.current
@@ -90,6 +103,7 @@ class Recorder:
         session.started.set()
         session.stopped.set()
         session.pause_changed.set()
+        self.on_control_change()
 
     def on_event(self, event: dict) -> None:
         session = self.current
@@ -270,7 +284,7 @@ class Recorder:
             await self.obs.request("ResumeRecord" if resume else "PauseRecord",
                                    guard=lambda: self.ensure_owned(session))
             with suppress(TimeoutError):
-                await asyncio.wait_for(session.pause_changed.wait(), OUTPUT_EVENT_TIMEOUT)
+                await asyncio.wait_for(session.pause_changed.wait(), PAUSE_EVENT_TIMEOUT)
             status = await self.obs.request("GetRecordStatus")
             if session.state in {"STOPPING", "FINALIZING", "FINISHED"}:
                 return self.view(session)
@@ -333,8 +347,8 @@ class Recorder:
             if path is not None and (not isinstance(path, str) or not path):
                 raise ObsError("FILE_NOT_FINALIZED")
             session.response_path = path
-            # StopRecord can acknowledge the command before the frontend stop event.
-            await asyncio.wait_for(session.stopped.wait(), OUTPUT_EVENT_TIMEOUT)
+            # OBS can acknowledge StopRecord before the frontend reports STOPPED.
+            await asyncio.wait_for(session.stopped.wait(), STOP_EVENT_TIMEOUT)
             return await self._finish(session)
         except Exception:
             self.unknown(session)
@@ -347,17 +361,17 @@ class Recorder:
 
     async def _finish(self, session: Session) -> dict:
         try:
-            # The frontend can report STOPPED while the recording output is still active.
+            # The frontend can report STOPPED before the recording output is inactive.
             async with asyncio.timeout(STOP_STATUS_TIMEOUT):
-                while True:
-                    if session.state == "UNKNOWN" or session.generation != self.obs.generation:
-                        raise ObsError("STATE_UNKNOWN")
+                while session.state != "UNKNOWN" and session.generation == self.obs.generation:
                     status = await self.obs.request("GetRecordStatus")
                     if session.state == "UNKNOWN" or session.generation != self.obs.generation:
                         raise ObsError("STATE_UNKNOWN")
                     if not bool_field(status, "outputActive"):
                         break
                     await asyncio.sleep(STOP_STATUS_INTERVAL)
+                else:
+                    raise ObsError("STATE_UNKNOWN")
         except Exception:
             self.unknown(session)
             return self.view(session)
@@ -443,8 +457,7 @@ class Recorder:
                     await asyncio.shield(self.start_task)
             if self.current and self.current.owned and self.current.state in OWNED_STATES:
                 await self.stop(self.current.id, "SERVER_SHUTDOWN")
-            while self.tasks:
-                await asyncio.gather(*list(self.tasks), return_exceptions=True)
+            await self.drain()
         finally:
             if self.watchdog:
                 self.watchdog.cancel()

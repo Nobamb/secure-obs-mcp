@@ -1,7 +1,8 @@
 """Validated tool dispatch. The adapter exposes metadata, never OBS payloads."""
 
 import asyncio
-from contextlib import suppress
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
 import re
 import time
@@ -12,6 +13,7 @@ from secure_obs_mcp.config import Config
 from secure_obs_mcp.consent import Consent, display_text
 from secure_obs_mcp.credentials import read_password
 from secure_obs_mcp.errors import ObsError, success
+from secure_obs_mcp.lock import ControllerLock
 from secure_obs_mcp.obs_client import ObsClient
 from secure_obs_mcp.policy import RpcPolicy
 from secure_obs_mcp.output_profile import OutputProfile
@@ -37,6 +39,11 @@ class Application:
         self.operation_busy = False
         self.prepare_lock = asyncio.Lock()
         self.ready = False
+        self.controller = ControllerLock()
+        self.control_users = 0
+        self.release_task: asyncio.Task | None = None
+        self.storage_tasks: set[asyncio.Task] = set()
+        self.closing = False
         self.approved = ContextVar("approved", default=False)
         self.tool_deadline = ContextVar("tool_deadline", default=None)
         self.recorder = None
@@ -48,7 +55,58 @@ class Application:
             self.profile = OutputProfile(self.obs, self.storage)
             self.results = Results(self.storage)
             self.recorder = Recorder(config, self.obs, self.targets, self.storage, self.profile, self.results)
-            self.capture = Capture(self.obs, self.targets, self.storage, self.recorder.capture_allowed)
+            self.recorder.on_control_change = self.release_when_idle
+            self.capture = Capture(self.obs, self.targets, self.storage, self.recorder.capture_allowed,
+                                   write=self.storage_io)
+
+    @asynccontextmanager
+    async def control(self) -> AsyncIterator[None]:
+        while self.release_task:
+            await asyncio.shield(self.release_task)
+        if self.closing:
+            raise ObsError("BUSY")
+        if self.controller.handle is None:
+            self.controller.acquire()
+        self.control_users += 1
+        try:
+            yield
+        finally:
+            self.control_users -= 1
+            self.release_when_idle()
+            if self.release_task:
+                await asyncio.shield(self.release_task)
+
+    def release_when_idle(self) -> None:
+        if (self.closing or self.release_task or self.controller.handle is None
+                or self.control_users or self.storage_tasks
+                or (self.recorder and self.recorder.retains_control)):
+            return
+        self.release_task = asyncio.create_task(self._release_control())
+
+    async def _release_control(self) -> None:
+        try:
+            # Close the old OBS event stream before allowing another recorder to start.
+            await self.obs.close()
+            if self.recorder:
+                await self.recorder.drain()
+        finally:
+            self.ready = False  # Another client may update the on-disk results.
+            self.controller.close()
+            self.release_task = None
+
+    async def storage_io[T](self, operation: Callable[..., T], *args) -> T:
+        # Worker threads can finish a write even after the tool is cancelled.
+        task = asyncio.create_task(asyncio.to_thread(operation, *args))
+        self.storage_tasks.add(task)
+
+        def done(completed: asyncio.Task) -> None:
+            self.storage_tasks.discard(completed)
+            if not completed.cancelled():
+                completed.exception()
+            self.release_when_idle()
+
+        task.add_done_callback(done)
+        return await asyncio.shield(task)
 
     async def prepare(self) -> None:
         if not self.config:
@@ -56,19 +114,21 @@ class Application:
         async with self.prepare_lock:
             if not self.ready:
                 await asyncio.to_thread(self.storage.check)
-                await asyncio.to_thread(self.results.load)
+                await self.storage_io(self.results.load)
                 self.audit = Audit(self.storage)
                 self.ready = True
-                self.retention_task = asyncio.create_task(self._expire_results())
+                if not self.retention_task:
+                    self.retention_task = asyncio.create_task(self._expire_results())
 
     async def _expire_results(self) -> None:
         while True:
             await asyncio.sleep(60)
             try:
-                await asyncio.to_thread(self.results.expire)
+                async with self.control():
+                    await self.prepare()
+                    await self.storage_io(self.results.expire)
             except Exception:
                 self.ready = False
-                return
 
     @staticmethod
     def version_text(value: str) -> str:
@@ -152,7 +212,7 @@ class Application:
                 try:
                     await self.targets.await_selected(target)
                 except TimeoutError:
-                    raise ObsError("TARGET_CHANGED") from None
+                    raise ObsError("TARGET_CHANGED", reason="TRANSITION_MISMATCH") from None
                 await self.targets.verify(target, idle=True)
                 return success(target_id=target.id)
             finally:
@@ -160,10 +220,19 @@ class Application:
         raise ObsError("UNSUPPORTED_RPC")
 
     async def close(self) -> None:
-        if self.retention_task:
-            self.retention_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await self.retention_task
-        if self.recorder:
-            await self.recorder.close()
-        await self.obs.close()
+        self.closing = True
+        try:
+            if self.retention_task:
+                self.retention_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await self.retention_task
+            if self.release_task:
+                await self.release_task
+            if self.recorder:
+                await self.recorder.close()
+            await self.obs.close()
+        finally:
+            try:
+                await asyncio.gather(*self.storage_tasks, return_exceptions=True)
+            finally:
+                self.controller.close()

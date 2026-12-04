@@ -23,17 +23,20 @@ class WindowsTargetTests(unittest.TestCase):
             self.assertEqual(snapshot["hwnd"], first)
             second = win32gui.CreateWindow("STATIC", title.upper(), win32con.WS_OVERLAPPEDWINDOW,
                                           0, 0, 320, 200, 0, 0, 0, None)
-            with self.assertRaises(ObsError):
+            with self.assertRaises(ObsError) as duplicate:
                 inspect_window(identity)
+            self.assertEqual(duplicate.exception.result()["reason"], "WINDOW_AMBIGUOUS")
             win32gui.DestroyWindow(second)
             second = None
             win32gui.ShowWindow(first, win32con.SW_MINIMIZE)
-            with self.assertRaises(ObsError):
+            with self.assertRaises(ObsError) as minimized:
                 inspect_window(identity)
+            self.assertEqual(minimized.exception.result()["reason"], "WINDOW_NOT_VISIBLE")
             win32gui.ShowWindow(first, win32con.SW_SHOWNOACTIVATE)
             win32gui.SetWindowText(first, title + " changed")
-            with self.assertRaises(ObsError):
+            with self.assertRaises(ObsError) as renamed:
                 inspect_window(identity)
+            self.assertEqual(renamed.exception.result()["reason"], "WINDOW_TITLE_NOT_FOUND")
         finally:
             if second:
                 win32gui.DestroyWindow(second)

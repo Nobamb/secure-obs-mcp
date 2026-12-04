@@ -66,6 +66,7 @@ class Results:
                 handle = api.CreateFile(str(path), 0x80000000 | 0x80, 1, None, 3, 0x00200000, None)
             except Exception as error:
                 if getattr(error, "winerror", None) == 2:
+                    self.entries.clear()
                     self.loaded = True
                     return
                 raise ObsError("UNSAFE_PATH") from None

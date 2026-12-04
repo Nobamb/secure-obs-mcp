@@ -1,10 +1,13 @@
 """Single-use, expiring local approval; external strings are display data only."""
 
 import asyncio
+from contextlib import suppress
 from dataclasses import dataclass, field
 import hashlib
 import json
 import os
+import subprocess
+import sys
 import threading
 import time
 
@@ -37,40 +40,25 @@ class Approval:
         self.used = True
 
 
-def local_dialog(text: str, deadline: float, cancelled: threading.Event) -> bool:
+async def local_dialog(text: str, deadline: float) -> bool:
     if os.name != "nt":
         return False
-    # Created, used and destroyed in one UI thread. Never holds recorder locks.
-    import tkinter as tk
-    accepted = False
-    root = tk.Tk()
-    root.title("Secure OBS MCP — local approval")
-    root.attributes("-topmost", True)
-    root.resizable(False, False)
-    tk.Label(root, text=text, justify="left", padx=20, pady=16, wraplength=520).pack()
-
-    def approve():
-        nonlocal accepted
-        accepted = not cancelled.is_set() and time.monotonic() < deadline
-        root.quit()
-
-    tk.Button(root, text="I checked the OBS preview — approve once", command=approve,
-              padx=12, pady=6).pack(padx=20, pady=5)
-    tk.Button(root, text="Deny", command=root.quit).pack(pady=8)
-    root.protocol("WM_DELETE_WINDOW", root.quit)
-
-    def tick():
-        if cancelled.is_set() or time.monotonic() >= deadline:
-            root.quit()
-        else:
-            root.after(50, tick)
-
-    root.after(50, tick)
+    # Tk runs on a child process's main thread. Send only display text and the deadline.
+    process = None
     try:
-        root.mainloop()
+        async with asyncio.timeout(max(0, deadline - time.monotonic())):
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, "-I", "-m", "secure_obs_mcp.approval_ui",
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+            payload = json.dumps({"text": text, "deadline": deadline}, ensure_ascii=False).encode("utf-8")
+            output, _ = await process.communicate(payload)
+            return process.returncode == 0 and output == b"APPROVED\n"
     finally:
-        root.destroy()
-    return accepted
+        if process is not None and process.returncode is None:
+            with suppress(ProcessLookupError):
+                process.kill()
+            await process.wait()
 
 
 class Consent:
@@ -88,7 +76,10 @@ class Consent:
                 "Confirm that the dedicated OBS preview shows only the approved window.\n"
                 f"This approval expires within {int(budget)} seconds.")
         try:
-            accepted = await asyncio.to_thread(local_dialog, text, deadline, token.cancelled)
+            accepted = await local_dialog(text, deadline)
+        except TimeoutError:
+            token.cancelled.set()
+            raise ObsError("APPROVAL_TIMEOUT") from None
         except asyncio.CancelledError:
             token.cancelled.set()
             raise

@@ -22,7 +22,9 @@ The proposed tool result includes boolean `ok`, stable string `code`, and the fi
 
 Omitting `width` uses the source dimensions within the PNG limits. Omitting `duration_seconds` uses the configured maximum. Local approval applies to one request and expires on cancellation or timeout. The approval dialog shows the target, operation, storage destination, and relevant limits. Capture does not implicitly switch scenes. Use the approved selection tool before capture if needed. [Settings and limits](CONFIGURATION.md) · [Errors and statuses](error-codes.md)
 
-The candidate conservatively returns `policy_ready=false` from status; readiness is established per operation and no live-compatible build is claimed. Arbitrary upstream version text is replaced with `unverified`. Only [OBS 33.0.3 target/profile semantics](../implementation/profile-mapping.md) are enabled. A confirmed stop event on the uninterrupted control connection may replace a lost stop response; inactive status and file validation remain required. A disconnect or other ambiguous mutation yields `STATE_UNKNOWN`, and mutations are never retried.
+Some `TARGET_CHANGED` responses include a fixed `reason` and `message` in both structured and text output. Use the reason to guide local recovery, and handle the top-level code when the optional fields are absent. [Target validation details](error-codes.md#target-validation-details)
+
+Capture and recording requests validate their own prerequisites. Live compatibility remains unverified. Arbitrary upstream version text is replaced with `unverified`. Only [OBS 33.0.3 target/profile semantics](../implementation/profile-mapping.md) are enabled. After sending `StopRecord` once, the server waits for the stop event and confirms inactive output within bounded windows before validating the file. A confirmed stop event on the uninterrupted control connection can replace a lost response. A disconnect, a replacement recording, or an unconfirmed stop yields `STATE_UNKNOWN`. Mutations are never retried.
 
 ## Recording results
 
@@ -30,6 +32,7 @@ The candidate conservatively returns `policy_ready=false` from status; readiness
 - A finished result returns `session_id`, `state`, `end_reason`, `relative_path`, `bytes`, `limit_exceeded` and `playback_verified`. The final path appears only for a validated new MKV. `playback_verified` is false unless playback was actually checked.
 - `end_reason` is one of `USER_STOP`, `TIME_LIMIT`, `SIZE_LIMIT`, `DISK_LOW`, `SAFETY_CHANGE`, `OBS_STOPPED` or `SERVER_SHUTDOWN`.
 - `obs_record_status` and repeated `obs_record_stop` return the same result for a finished session without sending another `StopRecord`. Results and file-verification failures are retained locally for up to 24 hours and 100 entries and can be queried without OBS. During finalization no path is returned.
+- The OBS controller lock is held during tool execution and while an owned recording is starting, active, or finalizing. A concurrent request from a different process can return `BUSY`. Once the result is saved and the event connection is closed, another client can take control and reload the stored results on its existing MCP connection.
 - A disconnect, lost event, or ambiguous mutation invalidates control of the previous OBS recording. A reconnect cannot infer ownership from active state alone. [State machine](../../init/development-spec/feature-design.md#64-녹화-상태-머신)
 
 Illustrative tool result for a verified successful screenshot:

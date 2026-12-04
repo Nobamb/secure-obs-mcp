@@ -26,6 +26,14 @@ For everyday use, keep OBS and the enrolled window open. Ask your registered cli
 
 The MCP policy governs requests sent through this server. Other tools running under the same Windows account may have independent access to OBS and the saved files. OBS network exposure depends on the host firewall and router settings. [Threat model](docs/security/THREAT_MODEL.md) · [Privacy and local data](docs/PRIVACY.md)
 
+## Window capture troubleshooting
+
+1. **The window is missing in OBS.** Open the target on the same Windows desktop as OBS and restore it if minimized. Reopen **Window Capture → Properties** and check **Window** again. If Unity's Game view is docked, drag the Game tab out into its own window to capture just that view. [Unity window layout](https://docs.unity3d.com/6000.5/Documentation/Manual/CustomizingYourWorkspace.html)
+2. **The preview is black.** Check the full title in **Window Capture → Properties → Window**. Unity's main editor window title can change when it loads another scene, so exact title matching can leave OBS looking for the old title. Select the current window. If **Automatic** still produces a black preview, try **Modern (WGC)**. In a local check with OBS 33.0.3, this restored the preview of a Unity editor running in DX12. Confirm that OBS shows the intended content before requesting capture. [OBS Window Capture](https://obsproject.com/kb/window-capture-sources)
+3. **OBS shows the right preview, but MCP returns `TARGET_CHANGED`.** Check the dedicated OBS profile, scene collection, scene, source, and window against the enrolled target. Keep exact title matching. If you intend to use a different window or changed the source settings, such as the capture method, verify the preview and re-enroll the target locally. [Error codes](docs/reference/error-codes.md) · [Local enrollment](docs/implementation/local-setup.md)
+4. **`obs_list_targets` is empty.** Check that the current MCP client is loading the policy file that contains the enrolled target. After changing the policy file or its configured path, restart that client and check the list again. [Client configuration](docs/installation/mcp-clients.md)
+5. **A tool returns `BUSY`.** Another MCP client may be running a tool or finalizing a recording. Wait until it finishes, then retry on the same connection. After upgrading from an older build, restart each client once so its MCP server uses the update. [BUSY troubleshooting](docs/TROUBLESHOOTING.md)
+
 ## Project links
 
 - [Documentation](docs/README.md) and [API reference](docs/reference/API.md)

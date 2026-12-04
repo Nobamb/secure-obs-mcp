@@ -71,31 +71,51 @@ class TargetTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(all(name.startswith("Get") for name, _ in peer.calls))
 
     async def test_safe_and_changed_targets_T06_T12_T24(self):
-        for changed in [None, "GetStreamStatus", "GetSceneItemList", "GetCurrentSceneTransitionCursor",
-                        "GetInputSettings", "GetInputMute", "GetInputAudioTracks"]:
+        settings = enrolled_config().targets[0].input_settings
+        cases = [
+            (None, None, None),
+            ("GetStreamStatus", {"outputActive": True}, None),
+            ("GetProfileList", {"currentProfileName": "Other"}, "PROFILE_MISMATCH"),
+            ("GetSceneCollectionList", {"currentSceneCollectionName": "Other"}, "SCENE_COLLECTION_MISMATCH"),
+            ("GetCurrentProgramScene", {"sceneName": "Other", "sceneUuid": "other"}, "PROGRAM_SCENE_MISMATCH"),
+            ("GetSceneList", {"scenes": []}, "REGISTERED_SCENE_MISMATCH"),
+            ("GetSceneItemList", {"sceneItems": []}, "SOURCE_MISMATCH"),
+            ("GetSourceFilterList", {"filters": [{}]}, "SOURCE_FILTER_MISMATCH"),
+            ("GetCurrentSceneTransitionCursor", {"transitionCursor": 0.5}, "TRANSITION_MISMATCH"),
+            ("GetInputSettings", {"inputKind": "window_capture", "inputSettings": {
+                **settings, "capture_audio": True}}, "AUDIO_POLICY_MISMATCH"),
+            ("GetInputSettings", {"inputKind": "window_capture", "inputSettings": {
+                **settings, "priority": 2}}, "SOURCE_SETTINGS_MISMATCH"),
+            ("GetInputSettings", {"inputKind": "window_capture", "inputSettings": {
+                **settings, "window": "Other:TestClass:test.exe"}}, "SOURCE_WINDOW_MISMATCH"),
+            ("GetInputMute", {"inputMuted": False}, "AUDIO_POLICY_MISMATCH"),
+            ("GetInputAudioTracks", {"inputAudioTracks": {
+                **dict.fromkeys(map(str, range(1, 7)), False), "1": True}}, "AUDIO_POLICY_MISMATCH"),
+        ]
+        for changed, response, reason in cases:
             async with FakeObs() as peer:
                 config = enrolled_config()
                 target_responses(peer)
                 if changed:
-                    peer.responses[changed] = {"GetStreamStatus": {"outputActive": True},
-                        "GetSceneItemList": {"sceneItems": []},
-                        "GetCurrentSceneTransitionCursor": {"transitionCursor": 0.5},
-                        "GetInputSettings": {"inputKind": "window_capture", "inputSettings": {
-                            **config.targets[0].input_settings, "capture_audio": True}},
-                        "GetInputMute": {"inputMuted": False},
-                        "GetInputAudioTracks": {"inputAudioTracks": {
-                            **dict.fromkeys(map(str, range(1, 7)), False), "1": True}}}[changed]
+                    peer.responses[changed] = response
                 client = ObsClient(RpcPolicy(config), lambda: peer.password)
-                with patch("secure_obs_mcp.obs_client.open_loopback", peer.dial), patch(
-                        "secure_obs_mcp.targets.inspect_window", return_value={"hwnd": 1, "pid": 2}):
-                    await client.connect()
-                    targets = Targets(config, client)
-                    if changed:
-                        with self.assertRaises(ObsError):
-                            await targets.verify(config.targets[0])
-                    else:
-                        state = await targets.verify(config.targets[0])
-                        self.assertEqual(state["generation"], 1)
-                    self.assertFalse(any(r in {"GetSourceScreenshot", "StartRecord", "SetCurrentProgramScene"}
-                                         for r, _ in peer.calls))
-                    await client.close()
+                with (
+                    self.subTest(changed=changed, reason=reason),
+                    patch("secure_obs_mcp.obs_client.open_loopback", peer.dial),
+                    patch("secure_obs_mcp.targets.inspect_window", return_value={"hwnd": 1, "pid": 2}),
+                ):
+                    try:
+                        await client.connect()
+                        targets = Targets(config, client)
+                        if changed:
+                            with self.assertRaises(ObsError) as caught:
+                                await targets.verify(config.targets[0])
+                            self.assertEqual(caught.exception.code, "TARGET_CHANGED" if reason else "STREAM_ACTIVE")
+                            self.assertEqual(caught.exception.result().get("reason"), reason)
+                        else:
+                            state = await targets.verify(config.targets[0])
+                            self.assertEqual(state["generation"], 1)
+                        self.assertFalse(any(r in {"GetSourceScreenshot", "StartRecord", "SetCurrentProgramScene"}
+                                             for r, _ in peer.calls))
+                    finally:
+                        await client.close()
