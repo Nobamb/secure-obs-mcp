@@ -15,6 +15,7 @@ from secure_obs_mcp.targets import bool_field
 
 OWNED_STATES = {"RECORDING", "PAUSED"}
 ACTIVE_STATES = {"STARTING", "RECORDING", "PAUSED", "STOPPING", "FINALIZING"}
+PAUSE_EVENT_TIMEOUT = 5.0
 STOP_EVENT_TIMEOUT = 5.0
 STOP_STATUS_TIMEOUT = 5.0
 STOP_STATUS_INTERVAL = 0.05
@@ -41,6 +42,7 @@ class Session:
     reason: str = "USER_STOP"
     stop_requested: bool = False
     pause_expected: str | None = None
+    pause_changed: asyncio.Event = field(default_factory=asyncio.Event)
     output_bytes: int = 0
     result: dict | None = None
     ended: float = 0
@@ -100,6 +102,7 @@ class Recorder:
         session.state = "UNKNOWN"
         session.started.set()
         session.stopped.set()
+        session.pause_changed.set()
         self.on_control_change()
 
     def on_event(self, event: dict) -> None:
@@ -148,8 +151,11 @@ class Recorder:
                 self.background(self._finish(session))
         elif state in {"OBS_WEBSOCKET_OUTPUT_PAUSED", "OBS_WEBSOCKET_OUTPUT_RESUMED"}:
             expected = "PAUSED" if state.endswith("PAUSED") else "RECORDING"
-            if session.pause_expected != expected or data.get("outputActive") is not True:
+            # The event's active flag is derived from the transition, not from GetRecordStatus.
+            if session.pause_expected != expected or data.get("outputActive") is not (expected == "RECORDING"):
                 self.unknown(session)
+            else:
+                session.pause_changed.set()
         elif state == "OBS_WEBSOCKET_OUTPUT_STOPPING":
             if not session.owned:
                 self.unknown(session)
@@ -273,14 +279,23 @@ class Recorder:
         if session.pause_expected:
             raise ObsError("BUSY")
         session.pause_expected = expected
+        session.pause_changed.clear()
         try:
             await self.obs.request("ResumeRecord" if resume else "PauseRecord",
                                    guard=lambda: self.ensure_owned(session))
+            with suppress(TimeoutError):
+                await asyncio.wait_for(session.pause_changed.wait(), PAUSE_EVENT_TIMEOUT)
             status = await self.obs.request("GetRecordStatus")
             if session.state in {"STOPPING", "FINALIZING", "FINISHED"}:
                 return self.view(session)
             self.ensure_owned(session)
-            if not bool_field(status, "outputActive") or bool_field(status, "outputPaused") != (not resume):
+            if not bool_field(status, "outputActive"):
+                raise ObsError("STATE_UNKNOWN")
+            paused = bool_field(status, "outputPaused")
+            if not session.pause_changed.is_set() and paused == (session.state == "PAUSED"):
+                # OBS can acknowledge an unsupported pause without changing the output.
+                return ObsError("UNSUPPORTED_RPC").result()
+            if not session.pause_changed.is_set() or paused != (not resume):
                 raise ObsError("STATE_UNKNOWN")
             session.state = expected
             return self.view(session)

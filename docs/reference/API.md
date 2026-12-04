@@ -10,7 +10,7 @@ The proposed tool result includes boolean `ok`, stable string `code`, and the fi
 
 | Tool | Arguments | Approval or state checks | Successful payload in addition to `ok` and `code` |
 |---|---|---|---|
-| `obs_status` | `{}` | Read-only | `connected` and `available` booleans, `obs_version` and `obs_websocket_version` strings, `rpc_version` integer, `recording`, `paused`, `streaming` and `virtual_camera` booleans when connected, `policy_ready` boolean |
+| `obs_status` | `{}` | Read-only | `connected` and `available` booleans, `obs_version` and `obs_websocket_version` strings, `rpc_version` integer, `recording`, `paused`, `streaming` and `virtual_camera` booleans when connected, `policy_ready` true when the active enrolled target passes idle output, capture and recording-profile checks |
 | `obs_list_targets` | `{}` | Read-only, user policy only | `targets` array of objects with string `target_id` and `label` |
 | `obs_select_target` | `target_id` | Local approval and verified idle program output. Recording, stream, and virtual camera must be inactive. | `target_id` after the expected scene is active and the Cut has completed |
 | `obs_screenshot` | `target_id`, optional integer `width` 320–1920 | Local approval. If a recording is active, a verified owned recording on the same target is required. | `target_id`, string `relative_path`, integer `width`, `height`, and `bytes` |
@@ -24,7 +24,7 @@ Omitting `width` uses the source dimensions within the PNG limits. Omitting `dur
 
 Some `TARGET_CHANGED` responses include a fixed `reason` and `message` in both structured and text output. Use the reason to guide local recovery, and handle the top-level code when the optional fields are absent. [Target validation details](error-codes.md#target-validation-details)
 
-The candidate conservatively returns `policy_ready=false` from status; readiness is established per operation and no live-compatible build is claimed. Arbitrary upstream version text is replaced with `unverified`. Only [OBS 33.0.3 target/profile semantics](../implementation/profile-mapping.md) are enabled. After sending `StopRecord` once, the server waits for the stop event and confirms inactive output within bounded windows before validating the file. A confirmed stop event on the uninterrupted control connection can replace a lost response. A disconnect, a replacement recording, or an unconfirmed stop yields `STATE_UNKNOWN`. Mutations are never retried.
+Capture and recording requests validate their own prerequisites. Live compatibility remains unverified. Arbitrary upstream version text is replaced with `unverified`. Only [OBS 33.0.3 target/profile semantics](../implementation/profile-mapping.md) are enabled. After sending `StopRecord` once, the server waits for the stop event and confirms inactive output within bounded windows before validating the file. A confirmed stop event on the uninterrupted control connection can replace a lost response. A disconnect, a replacement recording, or an unconfirmed stop yields `STATE_UNKNOWN`. Mutations are never retried.
 
 ## Recording results
 

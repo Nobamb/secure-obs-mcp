@@ -173,6 +173,11 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(missing["code"], "SESSION_NOT_FOUND")
                     tools = await rpc(process, 2, "tools/list", {})
                     self.assertEqual(len(tools["tools"]), 9)
+                    self.assertTrue((await call(process, 60, "obs_status", {}))["policy_ready"])
+                    previous_scene = peer.responses["GetCurrentProgramScene"]
+                    peer.responses["GetCurrentProgramScene"] = {"sceneUuid": "other"}
+                    self.assertFalse((await call(process, 61, "obs_status", {}))["policy_ready"])
+                    peer.responses["GetCurrentProgramScene"] = previous_scene
                     denied = await call(process, 3, "obs_screenshot", {"target_id": "test", "confirmed": True})
                     self.assertEqual(denied["code"], "INVALID_ARGUMENT")
                     self.assertFalse(list((root / "screenshots").iterdir()))

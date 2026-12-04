@@ -141,13 +141,23 @@ class Application:
             stream = await self.obs.request("GetStreamStatus")
             virtual = await self.obs.request("GetVirtualCamStatus")
             version = self.obs.version
+            policy_ready = False
+            if self.config and self.config.targets:
+                with suppress(ObsError):
+                    program = await self.obs.request("GetCurrentProgramScene")
+                    target = next((item for item in self.config.targets
+                                   if item.scene_uuid == program.get("sceneUuid")), None)
+                    if target is not None:
+                        await self.targets.verify(target, idle=True)
+                        await self.profile.verify()
+                        policy_ready = True
             return success(connected=True, available=True,
                            obs_version=self.version_text(version["obsVersion"]),
                            obs_websocket_version=self.version_text(version["obsWebSocketVersion"]), rpc_version=1,
                            recording=require_bool(record, "outputActive"),
                            paused=require_bool(record, "outputPaused"),
                            streaming=require_bool(stream, "outputActive"),
-                           virtual_camera=require_bool(virtual, "outputActive"), policy_ready=False)
+                           virtual_camera=require_bool(virtual, "outputActive"), policy_ready=policy_ready)
         except ObsError as error:
             return {**error.result(), "connected": False, "available": False, "policy_ready": False}
 

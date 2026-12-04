@@ -41,7 +41,8 @@ class FakeObs:
                              max_size=(44 if png else 1) * 1024**2, close_timeout=1)
 
     async def event(self, socket, state, path=None):
-        data = {"outputState": "OBS_WEBSOCKET_OUTPUT_" + state, "outputActive": self.active}
+        data = {"outputState": "OBS_WEBSOCKET_OUTPUT_" + state,
+                "outputActive": state in {"STARTED", "RESUMED"}}
         if path:
             data["outputPath"] = path
         await socket.send(json.dumps({"op": 5, "d": {"eventType": "RecordStateChanged",
