@@ -9,14 +9,15 @@ TARGET_DIAGNOSTICS = {
     "SOURCE_MISMATCH": "Check the scene and its enabled, registered Window Capture source in OBS.",
     "SOURCE_FILTER_MISMATCH": "Check the registered scene and source for unexpected filters in OBS.",
     "SOURCE_SETTINGS_MISMATCH": "Check the registered Window Capture source settings in OBS.",
-    "SOURCE_WINDOW_MISMATCH": "Check the exact window selected in the registered OBS source and verify the preview.",
+    "SOURCE_WINDOW_MISMATCH": "Check the window selected in the registered OBS source and verify the preview. If the intended window has a new title, refresh the binding locally with rebind-window.",
     "AUDIO_POLICY_MISMATCH": "Check global audio, capture audio, mute and source track settings in OBS.",
     "TRANSITION_MISMATCH": "Check that the OBS transition has completed and that Cut is configured without an override.",
-    "WINDOW_TITLE_NOT_FOUND": "Open or restore the registered window and check its title locally. If the title changed, verify the OBS preview and enroll it again locally.",
+    "WINDOW_TITLE_NOT_FOUND": "Open or restore the registered window and check its title locally. If the title changed, select it in OBS, verify the preview, and run rebind-window locally.",
     "WINDOW_AMBIGUOUS": "Resolve duplicate window titles locally and confirm the intended window in the OBS preview.",
     "WINDOW_NOT_VISIBLE": "Restore the registered window and verify that its contents are visible in the OBS preview.",
     "WINDOW_IDENTITY_MISMATCH": "Verify the registered application and window locally, then check the OBS preview.",
     "WINDOW_UNVERIFIED": "Check the registered window and its OBS preview locally before trying again.",
+    "TARGET_STATE_CHANGED": "The verified state changed during approval or capture. Check the OBS preview and request fresh local approval.",
 }
 
 

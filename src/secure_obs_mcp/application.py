@@ -141,23 +141,27 @@ class Application:
             stream = await self.obs.request("GetStreamStatus")
             virtual = await self.obs.request("GetVirtualCamStatus")
             version = self.obs.version
-            policy_ready = False
-            if self.config and self.config.targets:
-                with suppress(ObsError):
-                    program = await self.obs.request("GetCurrentProgramScene")
-                    target = next((item for item in self.config.targets
-                                   if item.scene_uuid == program.get("sceneUuid")), None)
-                    if target is not None:
-                        await self.targets.verify(target, idle=True)
-                        await self.profile.verify()
-                        policy_ready = True
+            setup = {}
+            try:
+                if not self.config or not self.config.targets:
+                    raise ObsError("TARGET_NOT_ALLOWED")
+                program = await self.obs.request("GetCurrentProgramScene")
+                target = next((item for item in self.config.targets
+                               if item.scene_uuid == program.get("sceneUuid")), None)
+                if target is None:
+                    await self.targets.verify_context()
+                    raise ObsError("TARGET_CHANGED", reason="PROGRAM_SCENE_MISMATCH")
+                await self.targets.verify(target, idle=True)
+                await self.profile.verify()
+            except ObsError as error:
+                setup = {f"setup_{key}": value for key, value in error.result().items() if key != "ok"}
             return success(connected=True, available=True,
                            obs_version=self.version_text(version["obsVersion"]),
                            obs_websocket_version=self.version_text(version["obsWebSocketVersion"]), rpc_version=1,
                            recording=require_bool(record, "outputActive"),
                            paused=require_bool(record, "outputPaused"),
                            streaming=require_bool(stream, "outputActive"),
-                           virtual_camera=require_bool(virtual, "outputActive"), policy_ready=policy_ready)
+                           virtual_camera=require_bool(virtual, "outputActive"), policy_ready=not setup, **setup)
         except ObsError as error:
             return {**error.result(), "connected": False, "available": False, "policy_ready": False}
 
@@ -206,7 +210,7 @@ class Application:
                     return await self.recorder.start(target, arguments, token, state)
                 verified = await self.targets.verify(target, active=False, idle=True)
                 if verified != state:
-                    raise ObsError("TARGET_CHANGED")
+                    raise ObsError("TARGET_CHANGED", reason="TARGET_STATE_CHANGED")
                 await self.obs.request("SetCurrentProgramScene", {"sceneUuid": target.scene_uuid},
                                       guard=lambda: token.consume(name, arguments, verified))
                 try:

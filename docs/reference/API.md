@@ -24,6 +24,8 @@ Omitting `width` uses the source dimensions within the PNG limits. Omitting `dur
 
 Some `TARGET_CHANGED` responses include a fixed `reason` and `message` in both structured and text output. Use the reason to guide local recovery, and handle the top-level code when the optional fields are absent. [Target validation details](error-codes.md#target-validation-details)
 
+When `obs_status` can read OBS status but `policy_ready` is false, the successful status response includes `setup_code`. For a recognized target validation failure it also includes `setup_reason` and `setup_message`. Check `setup_code` even when the top-level `code` is `OK`. If no target is loaded, `setup_code` is `TARGET_NOT_ALLOWED`. A connection or status-read failure uses the top-level error code. [Local recovery steps](../TROUBLESHOOTING.md#recover-from-target-validation-failures)
+
 Capture and recording requests validate their own prerequisites. Live compatibility remains unverified. Arbitrary upstream version text is replaced with `unverified`. Only [OBS 33.0.3 target/profile semantics](../implementation/profile-mapping.md) are enabled. After sending `StopRecord` once, the server waits for the stop event and confirms inactive output within bounded windows before validating the file. A confirmed stop event on the uninterrupted control connection can replace a lost response. A disconnect, a replacement recording, or an unconfirmed stop yields `STATE_UNKNOWN`. Mutations are never retried.
 
 ## Recording results

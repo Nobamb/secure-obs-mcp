@@ -173,18 +173,33 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(missing["code"], "SESSION_NOT_FOUND")
                     tools = await rpc(process, 2, "tools/list", {})
                     self.assertEqual(len(tools["tools"]), 9)
-                    self.assertTrue((await call(process, 60, "obs_status", {}))["policy_ready"])
+                    ready = await call(process, 60, "obs_status", {})
+                    self.assertTrue(ready["policy_ready"])
+                    self.assertNotIn("setup_code", ready)
                     previous_scene = peer.responses["GetCurrentProgramScene"]
+                    registered_collection = peer.responses["GetSceneCollectionList"]
                     peer.responses["GetCurrentProgramScene"] = {"sceneUuid": "other"}
-                    self.assertFalse((await call(process, 61, "obs_status", {}))["policy_ready"])
+                    status = await call(process, 61, "obs_status", {})
+                    self.assertFalse(status["policy_ready"])
+                    self.assertEqual(status["setup_reason"], "PROGRAM_SCENE_MISMATCH")
+                    peer.responses["GetSceneCollectionList"] = {"currentSceneCollectionName": "private-collection"}
+                    status = await call(process, 62, "obs_status", {})
+                    self.assertEqual(status["setup_reason"], "SCENE_COLLECTION_MISMATCH")
                     peer.responses["GetCurrentProgramScene"] = previous_scene
                     denied = await call(process, 3, "obs_screenshot", {"target_id": "test", "confirmed": True})
                     self.assertEqual(denied["code"], "INVALID_ARGUMENT")
                     self.assertFalse(list((root / "screenshots").iterdir()))
                     renamed_window.touch()
-                    registered_collection = peer.responses["GetSceneCollectionList"]
-                    peer.responses["GetSceneCollectionList"] = {"currentSceneCollectionName": "private-collection"}
                     for identifier, reason in ((8, "SCENE_COLLECTION_MISMATCH"), (9, "WINDOW_TITLE_NOT_FOUND")):
+                        status = await rpc(process, identifier + 60, "tools/call",
+                                           {"name": "obs_status", "arguments": {}})
+                        self.assertFalse(status["isError"])
+                        readiness = status["structuredContent"]
+                        self.assertEqual(readiness, json.loads(status["content"][0]["text"]))
+                        self.assertTrue(readiness["connected"])
+                        self.assertFalse(readiness["policy_ready"])
+                        self.assertEqual((readiness["setup_code"], readiness["setup_reason"]),
+                                         ("TARGET_CHANGED", reason))
                         diagnostic = await rpc(process, identifier, "tools/call",
                                                {"name": "obs_record_start", "arguments": {"target_id": "test"}})
                         self.assertTrue(diagnostic["isError"])
@@ -192,8 +207,11 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(public, json.loads(diagnostic["content"][0]["text"]))
                         self.assertEqual((public["ok"], public["code"], public["reason"]),
                                          (False, "TARGET_CHANGED", reason))
-                        self.assertTrue(public["message"])
+                        self.assertEqual(public["message"], readiness["setup_message"])
                         peer.responses["GetSceneCollectionList"] = registered_collection
+                    selected = await call(process, 63, "obs_select_target", {"target_id": "test"})
+                    self.assertEqual(selected["reason"], "WINDOW_TITLE_NOT_FOUND")
+                    self.assertNotIn("SetCurrentProgramScene", [request for request, _ in peer.calls])
                     self.assertNotIn("StartRecord", [request for request, _ in peer.calls])
                     renamed_window.unlink()
                     captured = await call(process, 4, "obs_screenshot", {"target_id": "test"})
@@ -250,14 +268,14 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(process.returncode, 0, stderr)
                 audit = (root / "logs" / "audit.jsonl").read_text()
                 blocked = [event for event in map(json.loads, audit.splitlines()) if event["code"] == "TARGET_CHANGED"]
-                self.assertEqual(len(blocked), 2)
+                self.assertEqual(len(blocked), 3)
                 for event in blocked:
                     self.assertFalse(event["approved"])
                     self.assertNotIn("reason", event)
                     self.assertNotIn("message", event)
                 output = "".join(messages) + stderr + audit
                 for secret in ("synthetic-password", "C:\\Synthetic", str(root), "imageData", "base64,",
-                               "TestClass", "private-collection"):
+                               "TestClass", "Test Window", "Test Scene", "private-collection"):
                     self.assertNotIn(secret, output)
                 self.assertEqual(sum(r == "GetSourceScreenshot" for r, _ in peer.calls), 1)
                 self.assertEqual([x["eventSubscriptions"] for x in peer.identifies].count(0), 1)

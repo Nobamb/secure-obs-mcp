@@ -15,8 +15,9 @@ class ConsentTests(unittest.TestCase):
         state = {"generation": 1, "window": 10}
         args = {"target_id": "synthetic"}
         token = Approval(binding("capture", args, state), time.monotonic() + 10)
-        with self.assertRaises(ObsError):
+        with self.assertRaises(ObsError) as changed:
             token.consume("capture", args, {"generation": 2})
+        self.assertEqual(changed.exception.result()["reason"], "TARGET_STATE_CHANGED")
         token.consume("capture", args, state)
         with self.assertRaises(ObsError):
             token.consume("capture", args, state)
