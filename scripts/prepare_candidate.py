@@ -16,7 +16,6 @@ from packaging.utils import canonicalize_name
 from packaging.requirements import Requirement
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.0a1"
 
 
 def digest(path: Path) -> str:
@@ -24,9 +23,11 @@ def digest(path: Path) -> str:
 
 
 def main() -> None:
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    project_version = project["version"]
     subprocess.run([sys.executable, "-I", "-m", "build", "--sdist", "--wheel", "--no-isolation"],
                    cwd=ROOT, check=True)
-    destination = ROOT / "dist" / "candidate"
+    destination = ROOT / "dist" / "candidate" / project_version
     wheelhouse = destination / "wheelhouse"
     wheelhouse.mkdir(parents=True, exist_ok=True)
     lock = (ROOT / "requirements.lock").read_text(encoding="utf-8")
@@ -74,22 +75,21 @@ def main() -> None:
             shutil.copy2(wheel, wheelhouse / wheel.name)
     if actual != expected:
         raise RuntimeError("Download all locked runtime wheels before staging")
-    project_wheel = ROOT / "dist" / f"secure_obs_mcp-{VERSION}-py3-none-any.whl"
+    project_wheel = ROOT / "dist" / f"secure_obs_mcp-{project_version}-py3-none-any.whl"
     shutil.copy2(project_wheel, wheelhouse / project_wheel.name)
-    shutil.copy2(ROOT / "dist" / f"secure_obs_mcp-{VERSION}.tar.gz", destination)
+    shutil.copy2(ROOT / "dist" / f"secure_obs_mcp-{project_version}.tar.gz", destination)
     shutil.copy2(ROOT / "requirements.lock", destination)
     shutil.copy2(ROOT / "THIRD_PARTY_NOTICES.md", destination)
-    project_requirement = f"\nsecure-obs-mcp=={VERSION} --hash=sha256:{digest(project_wheel)}\n"
+    project_requirement = f"\nsecure-obs-mcp=={project_version} --hash=sha256:{digest(project_wheel)}\n"
     (destination / "install.lock").write_text(lock + project_requirement, encoding="utf-8")
     (destination / "dependency-inventory.json").write_text(json.dumps(inventory, indent=2), encoding="utf-8")
-    project_ref = f"pkg:pypi/secure-obs-mcp@{VERSION}"
-    manifest = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    direct = [canonicalize_name(Requirement(raw).name) for raw in manifest["project"]["dependencies"]
+    project_ref = f"pkg:pypi/secure-obs-mcp@{project_version}"
+    direct = [canonicalize_name(Requirement(raw).name) for raw in project["dependencies"]
               if not Requirement(raw).marker or Requirement(raw).marker.evaluate()]
     bom = {"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
         "serialNumber": f"urn:uuid:{uuid4()}",
         "metadata": {"component": {"type": "application", "name": "secure-obs-mcp",
-                                     "version": VERSION, "bom-ref": project_ref}},
+                                     "version": project_version, "bom-ref": project_ref}},
         "components": components,
         "dependencies": [{"ref": project_ref,
                           "dependsOn": [f"pkg:pypi/{name}@{expected[name]}" for name in direct]},

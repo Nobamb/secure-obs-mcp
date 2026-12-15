@@ -1,3 +1,4 @@
+from importlib.metadata import version
 import unittest
 from unittest.mock import patch
 
@@ -21,6 +22,12 @@ class ObsTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(result["policy_ready"])
                 self.assertEqual(result["setup_code"], "TARGET_NOT_ALLOWED")
                 self.assertEqual(peer.identifies[0]["eventSubscriptions"], 64)
+                await app.close()
+                app.obs.password = lambda: "wrong"
+                unavailable = await app.status()
+                self.assertEqual(unavailable["code"], "AUTH_FAILED")
+                self.assertFalse(unavailable["connected"])
+                self.assertEqual(unavailable["server_version"], version("secure-obs-mcp"))
                 await app.close()
 
     async def test_authentication_disabled_and_wrong_T02(self):

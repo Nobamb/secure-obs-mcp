@@ -1,16 +1,17 @@
 """T01/T27: real installed SDK/server framing and hostile import locations."""
 
+import asyncio
+from importlib.metadata import version
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 
 
-class StdioTests(unittest.TestCase):
-    def test_initialize_from_hostile_cwd_and_pythonpath(self) -> None:
+class StdioTests(unittest.IsolatedAsyncioTestCase):
+    async def test_initialize_from_hostile_cwd_and_pythonpath(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             for name in ("secure_obs_mcp.py", "mcp.py", "websockets.py"):
                 Path(folder, name).write_text("raise RuntimeError('HOSTILE_IMPORT')\n")
@@ -21,18 +22,33 @@ class StdioTests(unittest.TestCase):
                 {"jsonrpc": "2.0", "method": "notifications/initialized"},
                 {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
             ]
-            result = subprocess.run(
-                [sys.executable, "-I", "-m", "secure_obs_mcp"], cwd=folder,
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, "-I", "-m", "secure_obs_mcp", cwd=folder,
                 env={**os.environ, "PYTHONPATH": folder},
-                input="".join(json.dumps(x) + "\n" for x in messages),
-                text=True, capture_output=True, timeout=20,
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
             )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            responses = [json.loads(line) for line in result.stdout.splitlines()]
-            by_id = {x.get("id"): x for x in responses}
+            by_id = {}
+            try:
+                async with asyncio.timeout(20):
+                    for message in messages:
+                        process.stdin.write((json.dumps(message) + "\n").encode())
+                        await process.stdin.drain()
+                        if "id" in message:
+                            line = await process.stdout.readline()
+                            self.assertNotIn(b"HOSTILE_IMPORT", line)
+                            response = json.loads(line)
+                            by_id[response["id"]] = response
+                    stdout, stderr = await process.communicate()
+            finally:
+                if process.returncode is None:
+                    process.kill()
+                    await process.communicate()
+            self.assertEqual(process.returncode, 0, stderr)
             self.assertEqual(by_id[1]["result"]["serverInfo"]["name"], "secure-obs-mcp")
+            self.assertEqual(by_id[1]["result"]["serverInfo"]["version"], version("secure-obs-mcp"))
             self.assertIn("tools", by_id[2]["result"])
-            self.assertNotIn("HOSTILE_IMPORT", result.stdout + result.stderr)
+            self.assertNotIn(b"HOSTILE_IMPORT", stdout + stderr)
 
 
 if __name__ == "__main__":

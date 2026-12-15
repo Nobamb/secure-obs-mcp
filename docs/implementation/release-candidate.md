@@ -4,7 +4,7 @@ Intended product versions: Git tag `v0.1.0-alpha.1`, Python package `0.1.0a1`. N
 
 **Staging status:** The artifacts and offline verification below predate the live-discovered omitted-audio-setting and nullable scene-item corrections. The current development wheel passed 46 tests, but candidate restaging and hash-checked offline verification must be repeated before using those artifacts as the current build.
 
-`scripts/prepare_candidate.py` stages these artifacts in ignored `dist/candidate/`:
+The original candidate below was staged in ignored `dist/candidate/`. New runs of `scripts/prepare_candidate.py` use `dist/candidate/<package-version>/`.
 
 | Artifact | Purpose |
 |---|---|

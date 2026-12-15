@@ -7,6 +7,7 @@ from contextvars import ContextVar
 import re
 import time
 
+from secure_obs_mcp import __version__
 from secure_obs_mcp.audit import Audit
 from secure_obs_mcp.capture import Capture
 from secure_obs_mcp.config import Config
@@ -155,7 +156,7 @@ class Application:
                 await self.profile.verify()
             except ObsError as error:
                 setup = {f"setup_{key}": value for key, value in error.result().items() if key != "ok"}
-            return success(connected=True, available=True,
+            return success(server_version=__version__, connected=True, available=True,
                            obs_version=self.version_text(version["obsVersion"]),
                            obs_websocket_version=self.version_text(version["obsWebSocketVersion"]), rpc_version=1,
                            recording=require_bool(record, "outputActive"),
@@ -163,7 +164,8 @@ class Application:
                            streaming=require_bool(stream, "outputActive"),
                            virtual_camera=require_bool(virtual, "outputActive"), policy_ready=not setup, **setup)
         except ObsError as error:
-            return {**error.result(), "connected": False, "available": False, "policy_ready": False}
+            return {**error.result(), "server_version": __version__, "connected": False,
+                    "available": False, "policy_ready": False}
 
     async def call(self, name: str, arguments: dict) -> dict:
         self.approved.set(False)

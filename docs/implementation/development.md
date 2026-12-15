@@ -31,4 +31,4 @@ To stage a local candidate, first download the hash-checked runtime wheels:
 .\.venv\Scripts\python.exe -I scripts/prepare_candidate.py
 ```
 
-The preparation command creates local artifacts only. It does not tag, commit, publish, sign, register an MCP client, or configure OBS. [Release gates](../RELEASE.md)
+The preparation command stages local artifacts in `dist/candidate/<package-version>/`. It does not tag, commit, publish, sign, register an MCP client, or configure OBS. [Release gates](../RELEASE.md)
