@@ -32,12 +32,16 @@ The server speaks MCP stdio, not interactive terminal commands. Register it in o
 
 Credentials, policy and captures are user-controlled local data. Keep the policy outside public artifacts. The enrollment output contains window identity and private paths and must not be posted to an issue.
 
-## Refresh an enrolled window title
+## Use the window currently selected in OBS
 
-When the intended window has a new title, open the dedicated scene in the OBS program preview and reselect that window in the existing Window Capture source's **Window** field. Keep the exact-title match priority and confirm that the preview shows the intended content. From a local terminal, run this command with the policy currently used by your MCP client and the existing target ID.
+If the intended window has a new title, open the dedicated scene in OBS and select the current window in the existing Window Capture source's **Window** field. Keep the exact-title match priority. Check the OBS preview and approve the capture request locally. The server checks the selected window's current title, enrolled class, and full executable path. It binds the OBS selector and Windows window identity to that request. The existing policy works for this flow without an update or a client restart. For a different window class, executable, or source, use the full enrollment flow.
+
+### Refresh an enrolled window title
+
+To refresh the title saved in a policy file for use with a build that requires the enrollment title, run the local command below with the existing target ID.
 
 ```powershell
 .\.venv\Scripts\python.exe -I -m secure_obs_mcp.admin rebind-window --config config.enrolled.toml --target-id unity_game --output config.rebound.toml
 ```
 
-The command reads the newly selected title from OBS and verifies it against Windows using the enrolled class and executable path. It requires the same registered scene, source and capture settings apart from the window selector. Check the preview and type `REBIND` to save the replacement policy. Set `SECURE_OBS_MCP_CONFIG` in the client's local configuration to the new file's absolute path, restart its MCP connection, and check `obs_status` before requesting capture. Keep the previous policy for rollback. For a different window class, executable, or source, use the full enrollment flow.
+The command reads the newly selected title from OBS and verifies it against Windows using the enrolled class and executable path. It requires the same registered scene, source and capture settings apart from the window selector. Check the preview and type `REBIND` to save the replacement policy. Set `SECURE_OBS_MCP_CONFIG` in the client's local configuration to the new file's absolute path, restart its MCP connection, and check `obs_status` before requesting capture. Keep the previous policy for rollback.

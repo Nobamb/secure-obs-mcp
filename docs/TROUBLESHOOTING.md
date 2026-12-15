@@ -31,7 +31,7 @@ If `obs_status` shows `policy_ready: false`, read `setup_code`, `setup_reason` a
 
 1. For profile or scene collection failures, choose the registered entry in OBS under **Profile** or **Scene Collection**. Check the active program scene in the **Scenes** panel and verify the preview.
 2. For scene, source, audio or transition failures, check the local policy and the registered scene in OBS. Verify the enabled Window Capture source, filters, audio settings and Cut transition before trying again.
-3. For a window failure, open or restore the intended window, resolve duplicate titles, and check the OBS preview. If the intended window has a new title, reselect it in the existing OBS source and refresh the binding using `rebind-window`. [Refresh an enrolled window title](implementation/local-setup.md#refresh-an-enrolled-window-title)
+3. For a window failure, open or restore the intended window, resolve duplicate titles, and check the OBS preview. If the intended window has a new title, reselect it in the existing OBS source and check `obs_status`. Approve the next capture locally when the preview is correct. [Use the window currently selected in OBS](implementation/local-setup.md#use-the-window-currently-selected-in-obs)
 
 For Unity gameplay recordings, use a standalone development build (Player) with a stable window title when available. If recording the Editor, enter the intended layout and Play state before selecting the window in OBS. Scene changes can alter the Editor title, and undocking the Game tab can create a separate window. Check that the preview shows the Game view you intend to record. A change of window class or executable requires full enrollment. [Local enrollment](implementation/local-setup.md)
 

@@ -22,6 +22,19 @@ def obs_window_key(window: WindowIdentity) -> str:
                     (window.title, window.class_name, ntpath.basename(window.executable)))
 
 
+def selected_window(selector: object, registered: WindowIdentity) -> WindowIdentity:
+    if not isinstance(selector, str):
+        raise ObsError("TARGET_CHANGED", reason="SOURCE_WINDOW_MISMATCH")
+    title = selector.partition(":")[0].replace("#3A", ":").replace("#22", "#")
+    if not 1 <= len(title) <= 512:
+        raise ObsError("TARGET_CHANGED", reason="SOURCE_WINDOW_MISMATCH")
+    window = registered.model_copy(update={"title": title})
+    # This also checks the enrolled class and executable name in the OBS selector.
+    if selector != obs_window_key(window):
+        raise ObsError("TARGET_CHANGED", reason="SOURCE_WINDOW_MISMATCH")
+    return window
+
+
 def inspect_window(expected: WindowIdentity) -> dict:
     import win32api
     import win32gui
@@ -102,7 +115,8 @@ class Targets:
         if collection.get("currentSceneCollectionName") != self.config.policy.scene_collection:
             raise ObsError("TARGET_CHANGED", reason="SCENE_COLLECTION_MISMATCH")
 
-    async def verify(self, target: Target, *, active: bool = True, idle: bool = False) -> dict:
+    async def verify(self, target: Target, *, active: bool = True, idle: bool = False,
+                     require_enrolled_title: bool = False) -> dict:
         if self.obs.version.get("obsVersion") != "33.0.3":
             raise ObsError("UNSUPPORTED_RPC")
         await self.outputs(idle=idle)
@@ -145,12 +159,15 @@ class Targets:
                 or not isinstance(settings.get("inputSettings"), dict)):
             raise ObsError("TARGET_CHANGED", reason="SOURCE_SETTINGS_MISMATCH")
         effective = {**defaults["defaultInputSettings"], **settings["inputSettings"]}
-        if effective.get("window") != obs_window_key(target.window):
+        selector = effective.get("window")
+        window = selected_window(selector, target.window)
+        if require_enrolled_title and window.title != target.window.title:
             raise ObsError("TARGET_CHANGED", reason="SOURCE_WINDOW_MISMATCH")
         if effective.get("capture_audio", False) is not False:
             raise ObsError("TARGET_CHANGED", reason="AUDIO_POLICY_MISMATCH")
         priority = effective.get("priority")
-        if effective != target.input_settings or type(priority) is not int or priority != 1:
+        if (effective != {**target.input_settings, "window": selector}
+                or type(priority) is not int or priority != 1):
             raise ObsError("TARGET_CHANGED", reason="SOURCE_SETTINGS_MISMATCH")
         special = await self.obs.request("GetSpecialInputs")
         special_keys = {"desktop1", "desktop2", "mic1", "mic2", "mic3", "mic4"}
@@ -170,9 +187,10 @@ class Targets:
                 or type(cursor.get("transitionCursor")) not in (int, float)
                 or cursor["transitionCursor"] != 1.0):
             raise ObsError("TARGET_CHANGED", reason="TRANSITION_MISMATCH")
-        window = await asyncio.to_thread(inspect_window, target.window)
+        identity = await asyncio.to_thread(inspect_window, window)
         return {"generation": self.obs.generation, "target_id": target.id,
-                "program": program, "window": window, "settings": effective}
+                "program": program, "window": identity, "window_title": window.title,
+                "settings": effective}
 
     async def await_selected(self, target: Target) -> None:
         deadline = time.monotonic() + 3

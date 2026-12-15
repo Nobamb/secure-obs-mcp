@@ -10,7 +10,7 @@ from secure_obs_mcp.errors import ObsError
 from secure_obs_mcp.obs_client import ObsClient
 from secure_obs_mcp.policy import RpcPolicy
 from secure_obs_mcp.storage import Storage
-from secure_obs_mcp.targets import Targets, obs_window_key
+from secure_obs_mcp.targets import Targets, obs_window_key, selected_window
 
 
 def toml_value(value: str | int | bool) -> str:
@@ -65,7 +65,7 @@ async def verify_enrollment(base: Config, fields: dict) -> Config:
         effective = {**defaults["defaultInputSettings"], **current["inputSettings"]}
         target = Target.model_validate({**target.model_dump(), "input_settings": effective})
         enrolled = Config.model_validate({**base.model_dump(), "targets": [*base.targets, target]})
-        await Targets(enrolled, obs).verify(target, idle=True)
+        await Targets(enrolled, obs).verify(target, idle=True, require_enrolled_title=True)
         return enrolled
     finally:
         await obs.close()
@@ -82,20 +82,12 @@ async def verify_rebinding(base: Config, target_id: str) -> Config:
         settings = response.get("inputSettings")
         if response.get("inputKind") != target.input_kind or not isinstance(settings, dict):
             raise ObsError("TARGET_CHANGED", reason="SOURCE_SETTINGS_MISMATCH")
-        selector = settings.get("window")
-        if not isinstance(selector, str):
-            raise ObsError("TARGET_CHANGED", reason="SOURCE_WINDOW_MISMATCH")
-        title = selector.partition(":")[0].replace("#3A", ":").replace("#22", "#")
-        if not 1 <= len(title) <= 512:
-            raise ObsError("TARGET_CHANGED", reason="SOURCE_WINDOW_MISMATCH")
-        window = WindowIdentity.model_validate({**target.window.model_dump(), "title": title})
-        if selector != obs_window_key(window):
-            raise ObsError("TARGET_CHANGED", reason="SOURCE_WINDOW_MISMATCH")
+        window = selected_window(settings.get("window"), target.window)
         rebound = target.model_copy(update={"window": window,
-            "input_settings": {**target.input_settings, "window": selector}})
+            "input_settings": {**target.input_settings, "window": obs_window_key(window)}})
         candidate = base.model_copy(update={"targets": [rebound if item.id == target_id else item
                                                         for item in base.targets]})
-        await Targets(candidate, obs).verify(rebound, idle=True)
+        await Targets(candidate, obs).verify(rebound, idle=True, require_enrolled_title=True)
         return candidate
     finally:
         await obs.close()

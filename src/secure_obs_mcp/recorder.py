@@ -191,7 +191,7 @@ class Recorder:
         if session is not self.current or not session.owned or session.state not in states:
             raise ObsError("RECORDING_NOT_OWNED")
 
-    def capture_allowed(self, target_id: str, active: bool) -> None:
+    def capture_allowed(self, target_id: str, active: bool, state: dict) -> None:
         session = self.current
         if session and session.state == "UNKNOWN":
             raise ObsError("STATE_UNKNOWN")
@@ -201,6 +201,8 @@ class Recorder:
             self.ensure_owned(session)
             if session.target.id != target_id:
                 raise ObsError("RECORDING_NOT_OWNED")
+            if state != session.approved_state:
+                raise ObsError("TARGET_CHANGED", reason="TARGET_STATE_CHANGED")
 
     async def start(self, target: Target, arguments: dict, token, approved_state: dict) -> dict:
         if self.closing or (self.current and self.current.state in ACTIVE_STATES):
@@ -274,7 +276,8 @@ class Recorder:
         if not session:
             raise ObsError("SESSION_NOT_FOUND")
         self.ensure_owned(session, {"PAUSED"} if resume else {"RECORDING"})
-        await self.targets.verify(session.target)
+        if await self.targets.verify(session.target) != session.approved_state:
+            raise ObsError("TARGET_CHANGED", reason="TARGET_STATE_CHANGED")
         expected = "RECORDING" if resume else "PAUSED"
         if session.pause_expected:
             raise ObsError("BUSY")

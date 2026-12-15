@@ -1,3 +1,4 @@
+import json
 import time
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -59,8 +60,10 @@ class ApprovalProcessTests(unittest.IsolatedAsyncioTestCase):
                 with patch("secure_obs_mcp.consent.asyncio.create_subprocess_exec", return_value=process) as spawn:
                     if output == b"APPROVED\n" and exit_code == 0:
                         token = await Consent().request("capture", args, state, label="Synthetic",
-                                                        destination="private-destination")
+                            destination="private-destination", window_title="Synthetic\n\x1bWindow")
                         token.consume("capture", args, state)
+                        payload = json.loads(process.communicate.await_args.args[0])
+                        self.assertIn("Selected window: SyntheticWindow", payload["text"])
                     else:
                         with self.assertRaises(ObsError) as denied:
                             await Consent().request("capture", args, state, label="Synthetic",

@@ -87,7 +87,9 @@ class TargetTests(unittest.IsolatedAsyncioTestCase):
             ("GetInputSettings", {"inputKind": "window_capture", "inputSettings": {
                 **settings, "priority": 2}}, "SOURCE_SETTINGS_MISMATCH"),
             ("GetInputSettings", {"inputKind": "window_capture", "inputSettings": {
-                **settings, "window": "Other:TestClass:test.exe"}}, "SOURCE_WINDOW_MISMATCH"),
+                **settings, "window": "Other:DifferentClass:test.exe"}}, "SOURCE_WINDOW_MISMATCH"),
+            ("GetInputSettings", {"inputKind": "window_capture", "inputSettings": {
+                **settings, "window": "Other:TestClass:other.exe"}}, "SOURCE_WINDOW_MISMATCH"),
             ("GetInputMute", {"inputMuted": False}, "AUDIO_POLICY_MISMATCH"),
             ("GetInputAudioTracks", {"inputAudioTracks": {
                 **dict.fromkeys(map(str, range(1, 7)), False), "1": True}}, "AUDIO_POLICY_MISMATCH"),
