@@ -1,6 +1,7 @@
 """O: installed MCP stdio + authenticated fake OBS + actual Windows storage."""
 
 import asyncio
+from importlib.metadata import version
 import json
 import os
 from pathlib import Path
@@ -184,6 +185,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(len(tools["tools"]), 9)
                     ready = await call(process, 60, "obs_status", {})
                     self.assertTrue(ready["policy_ready"])
+                    self.assertEqual(ready["server_version"], version("secure-obs-mcp"))
                     self.assertNotIn("setup_code", ready)
                     previous_scene = peer.responses["GetCurrentProgramScene"]
                     registered_collection = peer.responses["GetSceneCollectionList"]
@@ -191,6 +193,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     status = await call(process, 61, "obs_status", {})
                     self.assertFalse(status["policy_ready"])
                     self.assertEqual(status["setup_reason"], "PROGRAM_SCENE_MISMATCH")
+                    self.assertEqual(status["server_version"], ready["server_version"])
                     peer.responses["GetSceneCollectionList"] = {"currentSceneCollectionName": "private-collection"}
                     status = await call(process, 62, "obs_status", {})
                     self.assertEqual(status["setup_reason"], "SCENE_COLLECTION_MISMATCH")
@@ -223,7 +226,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("SetCurrentProgramScene", [request for request, _ in peer.calls])
                     self.assertNotIn("StartRecord", [request for request, _ in peer.calls])
                     settings = peer.responses["GetInputSettings"]["inputSettings"]
-                    settings["window"] = "private-renamed:TestClass:test.exe"
+                    settings["window"] = "private-renamed <DX12>:TestClass:test.exe"
                     self.assertTrue((await call(process, 70, "obs_status", {}))["policy_ready"])
                     hold_approval.touch()
                     pending = asyncio.create_task(call(process, 71, "obs_record_start", {"target_id": "test"}))
@@ -237,7 +240,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     changed = await pending
                     self.assertEqual(changed["reason"], "TARGET_STATE_CHANGED")
                     self.assertNotIn("StartRecord", [request for request, _ in peer.calls])
-                    settings["window"] = "private-renamed:TestClass:test.exe"
+                    settings["window"] = "private-renamed <DX12>:TestClass:test.exe"
                     captured = await call(process, 4, "obs_screenshot", {"target_id": "test"})
                     self.assertEqual(captured["code"], "SCREENSHOT_SAVED", captured)
                     self.assertGreater(captured["bytes"], 1024**2)
