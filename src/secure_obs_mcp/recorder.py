@@ -215,7 +215,7 @@ class Recorder:
             raise ObsError("DISK_LIMIT")
         state = await self.targets.verify(target, idle=True)
         if state != approved_state:
-            raise ObsError("TARGET_CHANGED")
+            raise ObsError("TARGET_CHANGED", reason="TARGET_STATE_CHANGED")
         # Reservation is synchronous: a competing start cannot pass this point.
         if self.closing or (self.current and self.current.state in ACTIVE_STATES):
             raise ObsError("BUSY")

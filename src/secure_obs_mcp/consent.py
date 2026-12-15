@@ -36,7 +36,7 @@ class Approval:
         if self.used or time.monotonic() >= self.expires:
             raise ObsError("APPROVAL_TIMEOUT")
         if binding(operation, arguments, state) != self.digest:
-            raise ObsError("TARGET_CHANGED")
+            raise ObsError("TARGET_CHANGED", reason="TARGET_STATE_CHANGED")
         self.used = True
 
 

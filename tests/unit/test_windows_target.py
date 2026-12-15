@@ -37,6 +37,8 @@ class WindowsTargetTests(unittest.TestCase):
             with self.assertRaises(ObsError) as renamed:
                 inspect_window(identity)
             self.assertEqual(renamed.exception.result()["reason"], "WINDOW_TITLE_NOT_FOUND")
+            self.assertEqual(inspect_window(identity.model_copy(update={"title": title + " changed"})),
+                             snapshot)
         finally:
             if second:
                 win32gui.DestroyWindow(second)

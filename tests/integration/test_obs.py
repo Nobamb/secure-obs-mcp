@@ -19,6 +19,7 @@ class ObsTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(result["connected"])
                 self.assertEqual(result["obs_version"], "33.0.3")
                 self.assertFalse(result["policy_ready"])
+                self.assertEqual(result["setup_code"], "TARGET_NOT_ALLOWED")
                 self.assertEqual(peer.identifies[0]["eventSubscriptions"], 64)
                 await app.close()
 

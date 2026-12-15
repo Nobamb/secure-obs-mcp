@@ -94,16 +94,19 @@ class Targets:
         bool_field(record, "outputPaused")
         return record
 
-    async def verify(self, target: Target, *, active: bool = True, idle: bool = False) -> dict:
-        if self.obs.version.get("obsVersion") != "33.0.3":
-            raise ObsError("UNSUPPORTED_RPC")
-        await self.outputs(idle=idle)
+    async def verify_context(self) -> None:
         profile = await self.obs.request("GetProfileList")
         if profile.get("currentProfileName") != self.config.policy.profile:
             raise ObsError("TARGET_CHANGED", reason="PROFILE_MISMATCH")
         collection = await self.obs.request("GetSceneCollectionList")
         if collection.get("currentSceneCollectionName") != self.config.policy.scene_collection:
             raise ObsError("TARGET_CHANGED", reason="SCENE_COLLECTION_MISMATCH")
+
+    async def verify(self, target: Target, *, active: bool = True, idle: bool = False) -> dict:
+        if self.obs.version.get("obsVersion") != "33.0.3":
+            raise ObsError("UNSUPPORTED_RPC")
+        await self.outputs(idle=idle)
+        await self.verify_context()
         program = await self.obs.request("GetCurrentProgramScene")
         if active and (program.get("sceneUuid") != target.scene_uuid or program.get("sceneName") != target.scene):
             raise ObsError("TARGET_CHANGED", reason="PROGRAM_SCENE_MISMATCH")
@@ -146,7 +149,8 @@ class Targets:
             raise ObsError("TARGET_CHANGED", reason="SOURCE_WINDOW_MISMATCH")
         if effective.get("capture_audio", False) is not False:
             raise ObsError("TARGET_CHANGED", reason="AUDIO_POLICY_MISMATCH")
-        if effective != target.input_settings or effective.get("priority") != 1:
+        priority = effective.get("priority")
+        if effective != target.input_settings or type(priority) is not int or priority != 1:
             raise ObsError("TARGET_CHANGED", reason="SOURCE_SETTINGS_MISMATCH")
         special = await self.obs.request("GetSpecialInputs")
         special_keys = {"desktop1", "desktop2", "mic1", "mic2", "mic3", "mic4"}

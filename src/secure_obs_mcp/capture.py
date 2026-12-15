@@ -78,7 +78,7 @@ class Capture:
             await png.connect()
             state = await self.targets.verify(target)
             if state != approved_state:
-                raise ObsError("TARGET_CHANGED")
+                raise ObsError("TARGET_CHANGED", reason="TARGET_STATE_CHANGED")
             record = await self.targets.outputs()
             self.recording_guard(target.id, record["outputActive"])
             data = {"sourceUuid": target.source_uuid, "imageFormat": "png"}
@@ -94,7 +94,7 @@ class Capture:
         payload, width, height = await asyncio.to_thread(validate_png, response.get("imageData"))
         state = await self.targets.verify(target)
         if state != approved_state:
-            raise ObsError("TARGET_CHANGED")
+            raise ObsError("TARGET_CHANGED", reason="TARGET_STATE_CHANGED")
         record = await self.targets.outputs()
         self.recording_guard(target.id, record["outputActive"])
         path, size = await self.write(self.storage.save_png, payload)

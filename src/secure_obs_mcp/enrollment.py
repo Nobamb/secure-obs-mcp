@@ -1,4 +1,4 @@
-"""Human-only, read-only OBS enrollment; saves a new policy without overwriting."""
+"""Human-only OBS enrollment and title refresh. Writes only new policy files."""
 
 import asyncio
 import json
@@ -16,7 +16,8 @@ from secure_obs_mcp.targets import Targets, obs_window_key
 def toml_value(value: str | int | bool) -> str:
     if type(value) is bool:
         return "true" if value else "false"
-    return json.dumps(value, ensure_ascii=True, allow_nan=False)
+    # JSON's surrogate escapes for non-BMP characters are invalid in TOML.
+    return json.dumps(value, ensure_ascii=False, allow_nan=False).replace("\x7f", "\\u007f")
 
 
 def render_config(config: Config) -> str:
@@ -45,11 +46,7 @@ async def verify_enrollment(base: Config, fields: dict) -> Config:
     obs = ObsClient(RpcPolicy(base), read_password)
     try:
         await obs.connect()
-        profile = await obs.request("GetProfileList")
-        collection = await obs.request("GetSceneCollectionList")
-        if (profile.get("currentProfileName") != base.policy.profile
-                or collection.get("currentSceneCollectionName") != base.policy.scene_collection):
-            raise ObsError("TARGET_CHANGED")
+        await Targets(base, obs).verify_context()
         scenes = await obs.request("GetSceneList")
         inputs = await obs.request("GetInputList")
         scene_matches = [item for item in scenes["scenes"] if item.get("sceneName") == fields["scene"]]
@@ -74,6 +71,44 @@ async def verify_enrollment(base: Config, fields: dict) -> Config:
         await obs.close()
 
 
+async def verify_rebinding(base: Config, target_id: str) -> Config:
+    target = base.target(target_id)
+    await asyncio.to_thread(Storage(base.storage).check)
+    obs = ObsClient(RpcPolicy(base), read_password)
+    try:
+        await obs.connect()
+        await Targets(base, obs).verify_context()
+        response = await obs.request("GetInputSettings", {"inputUuid": target.source_uuid})
+        settings = response.get("inputSettings")
+        if response.get("inputKind") != target.input_kind or not isinstance(settings, dict):
+            raise ObsError("TARGET_CHANGED", reason="SOURCE_SETTINGS_MISMATCH")
+        selector = settings.get("window")
+        if not isinstance(selector, str):
+            raise ObsError("TARGET_CHANGED", reason="SOURCE_WINDOW_MISMATCH")
+        title = selector.partition(":")[0].replace("#3A", ":").replace("#22", "#")
+        if not 1 <= len(title) <= 512:
+            raise ObsError("TARGET_CHANGED", reason="SOURCE_WINDOW_MISMATCH")
+        window = WindowIdentity.model_validate({**target.window.model_dump(), "title": title})
+        if selector != obs_window_key(window):
+            raise ObsError("TARGET_CHANGED", reason="SOURCE_WINDOW_MISMATCH")
+        rebound = target.model_copy(update={"window": window,
+            "input_settings": {**target.input_settings, "window": selector}})
+        candidate = base.model_copy(update={"targets": [rebound if item.id == target_id else item
+                                                        for item in base.targets]})
+        await Targets(candidate, obs).verify(rebound, idle=True)
+        return candidate
+    finally:
+        await obs.close()
+
+
+def save_policy(candidate: Config, output_path: Path, confirmation: str) -> None:
+    if input(f"Inspect the OBS preview. Type {confirmation} to save this binding: ") != confirmation:
+        raise ObsError("USER_DENIED")
+    contents = render_config(candidate).encode("utf-8")
+    with output_path.open("xb") as file:
+        file.write(contents)
+
+
 def enroll(config_path: Path, output_path: Path) -> None:
     base = load_config(config_path)
     fields = {key: input(prompt).strip() for key, prompt in [
@@ -83,8 +118,9 @@ def enroll(config_path: Path, output_path: Path) -> None:
     fields["window"] = {key: input(prompt) for key, prompt in [
         ("title", "Exact window title: "), ("class_name", "Exact Windows class: "),
         ("executable", "Actual process executable absolute path: ")]}
-    candidate = asyncio.run(verify_enrollment(base, fields))
-    if input("Inspect the OBS preview. Type ENROLL to save this binding: ") != "ENROLL":
-        raise ObsError("USER_DENIED")
-    with output_path.open("x", encoding="utf-8", newline="\n") as file:
-        file.write(render_config(candidate))
+    save_policy(asyncio.run(verify_enrollment(base, fields)), output_path, "ENROLL")
+
+
+def rebind(config_path: Path, output_path: Path, target_id: str) -> None:
+    base = load_config(config_path)
+    save_policy(asyncio.run(verify_rebinding(base, target_id)), output_path, "REBIND")

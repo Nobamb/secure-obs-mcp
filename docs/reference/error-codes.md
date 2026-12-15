@@ -23,7 +23,7 @@ These codes classify the local candidate's tool outcomes. MCP protocol errors fr
 
 ## Target validation details
 
-`TARGET_CHANGED` can include a machine-readable `reason` and a fixed `message` with a local recovery step. Clients should continue to handle the top-level `code`. A state change across approval or a result without a reason calls for a fresh local review before another request.
+`TARGET_CHANGED` can include a machine-readable `reason` and a fixed `message` with a local recovery step. `obs_status` reports the same diagnostics under `setup_code`, `setup_reason` and `setup_message` when the connection is available but the setup check fails. Clients should continue to handle the top-level `code`.
 
 | Reason | Validation that failed |
 |---|---|
@@ -42,6 +42,7 @@ These codes classify the local candidate's tool outcomes. MCP protocol errors fr
 | `WINDOW_NOT_VISIBLE` | Registered window is hidden, minimized, cloaked, or has no visible client area |
 | `WINDOW_IDENTITY_MISMATCH` | Windows class or executable differs |
 | `WINDOW_UNVERIFIED` | Windows identity or visibility could not be verified |
+| `TARGET_STATE_CHANGED` | Verified state changed across approval or capture |
 
 The validator reports the first failed check. It checks supported OBS and output status first, then profile, collection, scene, source policy and Windows identity. A collection mismatch can therefore mask a window mismatch until the registered collection is restored. Recording output parameter and directory checks use `UNSUPPORTED_RPC` or `UNSAFE_PATH`.
 

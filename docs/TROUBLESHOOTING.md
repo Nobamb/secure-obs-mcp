@@ -27,11 +27,13 @@ This guide describes the local candidate's recovery contract. Fake-peer tests ex
 
 ## Recover from target validation failures
 
-AI clients should use the fixed `reason` to tell the user which check failed and what to inspect locally. After local correction, the next request follows the usual approval flow. If a previous mutation's outcome is uncertain, inspect OBS and the existing session first. The first validation failure can hide a later one. [Diagnostic reasons](reference/error-codes.md#target-validation-details)
+If `obs_status` shows `policy_ready: false`, read `setup_code`, `setup_reason` and `setup_message` where present. Operation errors such as `obs_select_target` use `code`, `reason` and `message`. Use the first reported failure to guide local recovery and check again after correcting it. If a previous operation's outcome is uncertain, inspect OBS and the existing session before retrying. If the diagnostic fields are missing, check the client's registered interpreter and confirm it is running the updated server build and loading the intended policy. [Diagnostic reasons](reference/error-codes.md#target-validation-details)
 
 1. For profile or scene collection failures, choose the registered entry in OBS under **Profile** or **Scene Collection**. Check the active program scene in the **Scenes** panel and verify the preview.
 2. For scene, source, audio or transition failures, check the local policy and the registered scene in OBS. Verify the enabled Window Capture source, filters, audio settings and Cut transition before trying again.
-3. For a window failure, first open or restore the intended window and verify the OBS preview. Resolve duplicate titles locally. If the exact title has changed, select the intended window in the source's OBS properties and confirm the preview before creating a replacement policy through the local enrollment process. Keep the original policy for rollback. [Local enrollment](implementation/local-setup.md)
+3. For a window failure, open or restore the intended window, resolve duplicate titles, and check the OBS preview. If the intended window has a new title, reselect it in the existing OBS source and refresh the binding using `rebind-window`. [Refresh an enrolled window title](implementation/local-setup.md#refresh-an-enrolled-window-title)
+
+For Unity gameplay recordings, use a standalone development build (Player) with a stable window title when available. If recording the Editor, enter the intended layout and Play state before selecting the window in OBS. Scene changes can alter the Editor title, and undocking the Game tab can create a separate window. Check that the preview shows the Game view you intend to record. A change of window class or executable requires full enrollment. [Local enrollment](implementation/local-setup.md)
 
 ## Information to include in a normal bug report
 
