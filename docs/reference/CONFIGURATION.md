@@ -19,7 +19,7 @@ The endpoint is fixed at `ws://127.0.0.1:4455`. The approval window expires with
 
 ## Illustrative TOML
 
-The design example below omits required enrollment fields and is **not a usable target record**. Use the root `config.example.toml` for an empty policy, then the local enrollment command to create complete records. Each record also requires `label`, `scene_uuid`, `source_uuid`, `[targets.window]` (`title`, `class_name`, `executable`) and exact effective `[targets.input_settings]`. Only `window_capture` with `priority=1` and `capture_audio=false` is accepted. Missing fields disable the policy; unknown keys are rejected.
+The design example below omits required enrollment fields and is **not a usable target record**. Use the root `config.example.toml` for an empty policy, then the local enrollment command to create complete records. Each record also requires `label`, `scene_uuid`, `source_uuid`, `[targets.window]` (`title`, `class_name`, `executable`) and exact effective `[targets.input_settings]`. Only `window_capture` with `priority=1` and `capture_audio=false` is accepted. Missing fields disable the policy; unknown keys are rejected. Schema 1 stores the title checked during enrollment. At runtime the server validates the title currently selected in OBS against Windows using the enrolled class and executable path, then binds that selection to local approval. All other effective source settings must match the policy.
 
 ```toml
 schema_version = 1

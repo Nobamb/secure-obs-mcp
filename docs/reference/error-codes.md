@@ -34,10 +34,10 @@ These codes classify the local candidate's tool outcomes. MCP protocol errors fr
 | `SOURCE_MISMATCH` | Scene items, enabled source, or allowed input identities |
 | `SOURCE_FILTER_MISMATCH` | Filter policy for the registered scene or source |
 | `SOURCE_SETTINGS_MISMATCH` | Effective capture source settings |
-| `SOURCE_WINDOW_MISMATCH` | OBS source's exact window selector |
+| `SOURCE_WINDOW_MISMATCH` | OBS source's current window selector or its enrolled class and executable name |
 | `AUDIO_POLICY_MISMATCH` | Capture audio, global input, source mute, or track policy |
 | `TRANSITION_MISMATCH` | Cut and override policy, or confirmation of a completed scene switch |
-| `WINDOW_TITLE_NOT_FOUND` | Exact registered title could not be confirmed |
+| `WINDOW_TITLE_NOT_FOUND` | Current title selected in OBS could not be confirmed in Windows |
 | `WINDOW_AMBIGUOUS` | Multiple Windows title candidates |
 | `WINDOW_NOT_VISIBLE` | Registered window is hidden, minimized, cloaked, or has no visible client area |
 | `WINDOW_IDENTITY_MISMATCH` | Windows class or executable differs |

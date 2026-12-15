@@ -67,7 +67,7 @@ class Target(StrictModel):
     source_uuid: str = Field(min_length=1, max_length=128)
     input_kind: str
     window: WindowIdentity
-    # Exact locally reviewed OBS settings, including defaults, not an agent argument.
+    # Locally reviewed effective OBS settings. Each approval binds the current window selector.
     input_settings: dict[str, str | bool | int]
 
     @field_validator("input_kind")

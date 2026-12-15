@@ -62,3 +62,9 @@
 - 준비 검사 실패는 `setup_code`, 등록된 상세 진단은 `setup_reason`과 `setup_message`로 전달한다. 도구 실행에서는 `reason`과 `message`를 사용한다. 첫 실패를 로컬에서 해결한 뒤 다시 확인한다. 공개 진단에는 실제 제목과 OBS 설정값을 넣지 않는다.
 - OBS 미리보기에서 의도한 창을 직접 선택한 후, `rebind-window`로 기존 대상 ID를 유지하면서 정확한 제목과 선택자만 새 정책 파일에 저장한다. 같은 창 클래스와 실행 파일 경로를 확인하고 로컬 확인을 받는다. [제목 갱신 절차](../../../docs/implementation/local-setup.md#refresh-an-enrolled-window-title)
 - 설치 휠 테스트 54개가 통과했다. 당시 Unity 세션에서 처음 실패한 검사는 확인되지 않았고, 실제 OBS에서의 Unity 복구는 별도 확인이 필요하다. [자동 검증 결과](../../../docs/implementation/test-results.md)
+
+## 요청 시점 창 선택으로 변경
+
+- 새 빌드의 실제 OBS 읽기 전용 점검에서 기존 등록 정보와 현재 선택값을 비교했다. 제목만 달랐고, 현재 선택된 창의 클래스와 실행 파일 경로를 Windows에서 확인했다.
+- 사용자가 승인한 후속 설계는 실행 시 OBS의 현재 선택값을 검증한다. 등록된 클래스와 실행 파일 경로를 확인하고, 승인 시점의 선택값과 Windows 창 및 프로세스 식별값을 후속 검사와 대조한다. 같은 대상 ID로 진행 중인 녹화에서도 승인한 창을 계속 확인한다. [사용 절차](../../../docs/implementation/local-setup.md#use-the-window-currently-selected-in-obs) · [검증 결과](../../../docs/implementation/test-results.md)
+- 후속 휠을 기존 정책으로 실행한 실제 OBS 읽기 전용 검사에서 `policy_ready: true`를 확인했다. 실제 녹화와 재생은 후속 검증 대상이다.

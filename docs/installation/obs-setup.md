@@ -19,6 +19,6 @@ These are manual preparation steps for the local candidate. Only OBS 33.0.3 has 
 
 1. Add one approved Window Capture source to the dedicated scene. Game Capture is not enabled in the candidate. Keep other inputs, group nesting and unreviewed filters out of the scene.
 2. Select **Cut** and remove per-scene transition overrides. Configure exact title matching and verify the intended window in the OBS program preview. The enrollment flow must verify the source identity and Windows title, class and executable identity.
-3. Keep the window open and unminimized. Confirm the actual view before each approval. If the title, process, scene, or output profile changes, inspect and revalidate locally before making another capture request.
+3. Keep the window open and unminimized. Confirm the actual view before each approval. If the window title changes between requests, reselect the current window in the existing OBS source and check the preview. The server checks its class and executable path against the enrolled policy and binds the current selection to the next approval.
 
 References: [OBS Window Capture](https://obsproject.com/kb/window-capture-sources) · [OBS standard recording](https://obsproject.com/kb/standard-recording-output-guide)

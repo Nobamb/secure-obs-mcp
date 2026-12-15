@@ -23,7 +23,7 @@ class CaptureBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 targets = Mock(verify=AsyncMock(return_value=state),
                                outputs=AsyncMock(return_value={"outputActive": False}))
                 storage = Mock()
-                capture = Capture(control, targets, storage, lambda target, active: None)
+                capture = Capture(control, targets, storage, lambda target, active, state: None)
                 if wire_limit:
                     uri = "data:image/png;base64," + "A" * (44 * 1024**2)
                 else:
@@ -49,7 +49,7 @@ class CaptureBoundaryTests(unittest.IsolatedAsyncioTestCase):
             targets = Mock(verify=AsyncMock(return_value=state),
                            outputs=AsyncMock(return_value={"outputActive": False}))
             storage = Mock()
-            capture = Capture(control, targets, storage, lambda target, active: None)
+            capture = Capture(control, targets, storage, lambda target, active, state: None)
             args = {"target_id": "test"}
             token = Approval(binding("obs_screenshot", args, state), time.monotonic() - 1)
             with patch("secure_obs_mcp.obs_client.open_loopback", peer.dial):

@@ -1,3 +1,4 @@
+from pathlib import Path
 import sys
 import unittest
 from uuid import uuid4
@@ -21,6 +22,11 @@ class WindowsTargetTests(unittest.TestCase):
             identity = WindowIdentity(title=title, class_name="Static", executable=sys._base_executable)
             snapshot = inspect_window(identity)
             self.assertEqual(snapshot["hwnd"], first)
+            real_image = Path(sys._base_executable)
+            different_path = str(real_image.parent / "other" / real_image.name)
+            with self.assertRaises(ObsError) as wrong_path:
+                inspect_window(identity.model_copy(update={"executable": different_path}))
+            self.assertEqual(wrong_path.exception.result()["reason"], "WINDOW_IDENTITY_MISMATCH")
             second = win32gui.CreateWindow("STATIC", title.upper(), win32con.WS_OVERLAPPEDWINDOW,
                                           0, 0, 320, 200, 0, 0, 0, None)
             with self.assertRaises(ObsError) as duplicate:

@@ -194,11 +194,11 @@ class Application:
                 state = await self.targets.verify(target, active=name != "obs_select_target", idle=idle)
                 record = await self.targets.outputs(idle=idle)
                 if name == "obs_screenshot":
-                    self.recorder.capture_allowed(target.id, record["outputActive"])
+                    self.recorder.capture_allowed(target.id, record["outputActive"], state)
                 if name == "obs_record_start":
                     await self.profile.verify()
                 token = await self.consent.request(name, arguments, state, label=target.label,
-                    destination=str(self.storage.root),
+                    destination=str(self.storage.root), window_title=state["window_title"],
                     timeout_seconds=max(0, self.tool_deadline.get() - time.monotonic())
                     if self.tool_deadline.get() is not None else 60,
                     seconds=arguments.get("duration_seconds", self.config.policy.max_record_seconds)
@@ -217,7 +217,9 @@ class Application:
                     await self.targets.await_selected(target)
                 except TimeoutError:
                     raise ObsError("TARGET_CHANGED", reason="TRANSITION_MISMATCH") from None
-                await self.targets.verify(target, idle=True)
+                selected = await self.targets.verify(target, idle=True)
+                if selected != {**verified, "program": selected["program"]}:
+                    raise ObsError("TARGET_CHANGED", reason="TARGET_STATE_CHANGED")
                 return success(target_id=target.id)
             finally:
                 self.operation_busy = False

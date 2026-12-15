@@ -80,12 +80,12 @@ class Capture:
             if state != approved_state:
                 raise ObsError("TARGET_CHANGED", reason="TARGET_STATE_CHANGED")
             record = await self.targets.outputs()
-            self.recording_guard(target.id, record["outputActive"])
+            self.recording_guard(target.id, record["outputActive"], state)
             data = {"sourceUuid": target.source_uuid, "imageFormat": "png"}
             if "width" in arguments:
                 data["imageWidth"] = arguments["width"]
             def guard():
-                self.recording_guard(target.id, record["outputActive"])
+                self.recording_guard(target.id, record["outputActive"], state)
                 token.consume("obs_screenshot", arguments, state)
 
             response = await png.request("GetSourceScreenshot", data, guard=guard)
@@ -96,7 +96,7 @@ class Capture:
         if state != approved_state:
             raise ObsError("TARGET_CHANGED", reason="TARGET_STATE_CHANGED")
         record = await self.targets.outputs()
-        self.recording_guard(target.id, record["outputActive"])
+        self.recording_guard(target.id, record["outputActive"], state)
         path, size = await self.write(self.storage.save_png, payload)
         return success("SCREENSHOT_SAVED", target_id=target.id, relative_path=path,
                        width=width, height=height, bytes=size)

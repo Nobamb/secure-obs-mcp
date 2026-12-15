@@ -63,14 +63,16 @@ async def local_dialog(text: str, deadline: float) -> bool:
 
 class Consent:
     async def request(self, operation: str, arguments: dict, state: dict, *, label: str,
-                      destination: str, seconds: int | None = None,
+                      destination: str, window_title: str | None = None, seconds: int | None = None,
                       timeout_seconds: float = 60) -> Approval:
         budget = min(30, timeout_seconds - 15)
         if budget <= 0:
             raise ObsError("APPROVAL_TIMEOUT")
         deadline = time.monotonic() + budget
         token = Approval(binding(operation, arguments, state), deadline)
+        window_line = f"Selected window: {display_text(window_title)}\n" if window_title else ""
         text = (f"Operation: {operation}\nTarget: {display_text(label)}\n"
+                f"{window_line}"
                 f"Local destination: {display_text(destination)}\nAudio: disabled\n"
                 f"Recording limit: {seconds if seconds else 'not applicable'} seconds\n"
                 "Confirm that the dedicated OBS preview shows only the approved window.\n"

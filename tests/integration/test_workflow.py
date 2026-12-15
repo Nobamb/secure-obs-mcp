@@ -79,6 +79,8 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                 finalizing = root / "finalizing"
                 allow_save = root / "allow-save"
                 renamed_window = root / "renamed-window"
+                hold_approval = root / "hold-approval"
+                approval_open = root / "approval-open"
                 bootstrap = isolated_mutex_bootstrap() + textwrap.dedent(f"""
                     import asyncio
                     from pathlib import Path
@@ -95,11 +97,18 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                             'ws://127.0.0.1:{peer.port}', proxy=None, compression=None,
                             subprotocols=['obswebsocket.json'], max_size=(44 if png else 1)*1024**2)
                     async def synthetic_approval(self, operation, arguments, state, **kwargs):
+                        hold = Path({str(hold_approval)!r})
+                        if hold.exists():
+                            Path({str(approval_open)!r}).touch()
+                            async with asyncio.timeout(10):
+                                while hold.exists():
+                                    await asyncio.sleep(0.05)
                         return Approval(binding(operation, arguments, state), time.monotonic()+30)
                     def synthetic_window(expected):
-                        if Path({str(renamed_window)!r}).exists():
+                        if Path({str(renamed_window)!r}).exists() and expected.title == 'Synthetic':
                             raise ObsError('TARGET_CHANGED', reason='WINDOW_TITLE_NOT_FOUND')
-                        return {{'hwnd': 1, 'pid': 2, 'created': 'synthetic'}}
+                        hwnd = 3 if expected.title == 'private-replacement' else 1
+                        return {{'hwnd': hwnd, 'pid': 2, 'created': 'synthetic'}}
                     finalize_mkv = Storage.finalize_mkv
                     async def wait_for_save(self, path, before):
                         if Path(path).name == 'synthetic-1.mkv':
@@ -213,7 +222,22 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(selected["reason"], "WINDOW_TITLE_NOT_FOUND")
                     self.assertNotIn("SetCurrentProgramScene", [request for request, _ in peer.calls])
                     self.assertNotIn("StartRecord", [request for request, _ in peer.calls])
-                    renamed_window.unlink()
+                    settings = peer.responses["GetInputSettings"]["inputSettings"]
+                    settings["window"] = "private-renamed:TestClass:test.exe"
+                    self.assertTrue((await call(process, 70, "obs_status", {}))["policy_ready"])
+                    hold_approval.touch()
+                    pending = asyncio.create_task(call(process, 71, "obs_record_start", {"target_id": "test"}))
+                    try:
+                        async with asyncio.timeout(10):
+                            while not approval_open.exists():
+                                await asyncio.sleep(0.05)
+                        settings["window"] = "private-replacement:TestClass:test.exe"
+                    finally:
+                        hold_approval.unlink()
+                    changed = await pending
+                    self.assertEqual(changed["reason"], "TARGET_STATE_CHANGED")
+                    self.assertNotIn("StartRecord", [request for request, _ in peer.calls])
+                    settings["window"] = "private-renamed:TestClass:test.exe"
                     captured = await call(process, 4, "obs_screenshot", {"target_id": "test"})
                     self.assertEqual(captured["code"], "SCREENSHOT_SAVED", captured)
                     self.assertGreater(captured["bytes"], 1024**2)
@@ -268,14 +292,14 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(process.returncode, 0, stderr)
                 audit = (root / "logs" / "audit.jsonl").read_text()
                 blocked = [event for event in map(json.loads, audit.splitlines()) if event["code"] == "TARGET_CHANGED"]
-                self.assertEqual(len(blocked), 3)
+                self.assertEqual([event["approved"] for event in blocked], [False, False, False, True])
                 for event in blocked:
-                    self.assertFalse(event["approved"])
                     self.assertNotIn("reason", event)
                     self.assertNotIn("message", event)
                 output = "".join(messages) + stderr + audit
                 for secret in ("synthetic-password", "C:\\Synthetic", str(root), "imageData", "base64,",
-                               "TestClass", "Test Window", "Test Scene", "private-collection"):
+                               "TestClass", "Test Window", "Test Scene", "private-collection",
+                               "private-renamed", "private-replacement"):
                     self.assertNotIn(secret, output)
                 self.assertEqual(sum(r == "GetSourceScreenshot" for r, _ in peer.calls), 1)
                 self.assertEqual([x["eventSubscriptions"] for x in peer.identifies].count(0), 1)

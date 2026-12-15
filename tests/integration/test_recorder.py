@@ -80,6 +80,25 @@ async def recording_rig(*, late_event=False, missing_event=False):
 
 
 class RecorderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_same_target_id_with_replacement_window_cannot_capture_or_resume_T11_T19(self):
+        async with recording_rig() as (recorder, peer, now, args, token, state):
+            started = await recorder.start(recorder.config.targets[0], args, token, state)
+            session_id = started["session_id"]
+            await recorder.pause(session_id)
+            recorder.capture_allowed(args["target_id"], True, state)
+            replacement = {**state, "window": {"hwnd": 2}}
+            recorder.targets.verify.return_value = replacement
+            with self.assertRaises(ObsError) as capture:
+                recorder.capture_allowed(args["target_id"], True, replacement)
+            with self.assertRaises(ObsError) as resume:
+                await recorder.pause(session_id, resume=True)
+            self.assertEqual(capture.exception.result()["reason"], "TARGET_STATE_CHANGED")
+            self.assertEqual(resume.exception.result()["reason"], "TARGET_STATE_CHANGED")
+            self.assertNotIn("ResumeRecord", [name for name, _ in peer.calls])
+            await recorder._check_safety(recorder.current)
+            self.assertEqual(recorder.status(session_id)["end_reason"], "SAFETY_CHANGE")
+            self.assertFalse(peer.active)
+
     async def test_shutdown_drains_pending_start_then_stops_owned_recording_T14(self):
         async with recording_rig() as (recorder, peer, now, args, token, state):
             received = asyncio.Event()
