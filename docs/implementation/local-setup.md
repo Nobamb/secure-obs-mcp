@@ -34,7 +34,9 @@ Credentials, policy and captures are user-controlled local data. Keep the policy
 
 ## Use the window currently selected in OBS
 
-If the intended window has a new title, open the dedicated scene in OBS and select the current window in the existing Window Capture source's **Window** field. Keep the exact-title match priority. Check the OBS preview and approve the capture request locally. The server checks the selected window's current title, enrolled class, and full executable path. It binds the OBS selector and Windows window identity to that request. The existing policy works for this flow without an update or a client restart. For a different window class, executable, or source, use the full enrollment flow.
+OBS 33.0.3 window capture keeps the HWND it already found until that window is destroyed or the source settings change. After this server has proved that window, a later title-only change keeps the same target: `obs_status` stays ready, and an owned recording is not stopped for the title change. The next capture or recording still requires local approval, and the dialog shows the current title. The proof stays in memory while the same OBS process is still the connected peer. A websocket reconnect does not clear it. It is dropped when that process is gone.
+
+Reselect the current window in the existing source when this server process has not proved the window, or when the window was closed, recreated, or its process, class, or executable changed. Keep the exact-title match priority and check the preview before approving. A different class, executable, or source uses the full enrollment flow. The existing policy works for a title change without an update or a client restart.
 
 ### Refresh an enrolled window title
 
