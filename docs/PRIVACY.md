@@ -12,7 +12,7 @@ This describes the local `0.1.0a1` implementation. Synthetic MCP, audit and file
 
 ## Consent and transmission
 
-Each screenshot and recording start requires local approval tied to the named target and current OBS state. The approval authorizes the stated capture and local save. It supplies no permission to share the resulting file or expand the approved source.
+Each screenshot and recording start requires a local approval tied to the named target and proved window. One click can cover that request only, or the same window for 2 hours and up to 40 later screenshots and recording starts. It supplies no permission to share the resulting file or expand the approved source.
 
 The intended MCP runtime network traffic is the authenticated connection to OBS on `127.0.0.1:4455`. The build should have no telemetry, remote error collection, background downloads, direct upload, or image/video data in normal tool results. Client processing and OBS's own network activity are separate. A cloud-backed client can read files through its own tools, and a sync client can independently upload a capture stored in its folders. [Threat model](security/THREAT_MODEL.md#limits-of-isolation) · [Network and log verification](testing/security-tests.md)
 

@@ -70,6 +70,9 @@ def create_server(app: Application) -> Server:
                 result = await app.call(name, arguments)
         except ObsError as error:
             result = error.result()
+        except TimeoutError:
+            result = ObsError("APPROVAL_TIMEOUT").result() if app.consent and app.consent.dialog_open() else {
+                "ok": False, "code": "STATE_UNKNOWN"}
         except Exception:
             result = {"ok": False, "code": "STATE_UNKNOWN"}
         if app.audit:

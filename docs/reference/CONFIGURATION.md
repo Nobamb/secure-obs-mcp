@@ -15,7 +15,7 @@
 | `policy.require_local_approval`, `policy.allow_audio` | Booleans, `true` and `false` respectively | Only these values are supported. Changing them cannot weaken the required policy. |
 | `targets` | Array of locally enrolled target records | Unique nonempty `id` and exact `scene`, `source` and `input_kind`, with expected OBS identifiers and Windows window identity from local enrollment. Missing or ambiguous target data disables that target. |
 
-The endpoint is fixed at `ws://127.0.0.1:4455`. The approval window expires within 30 seconds, or earlier to leave time for revalidation and execution under the client timeout. The control transport limit is 1 MiB. PNG limits are 44 MiB per WebSocket message, 32 MiB decoded, and 4096 pixels per dimension. The recording watchdog runs every second. These are server policy limits.
+The endpoint is fixed at `ws://127.0.0.1:4455`. The approval window stays open until a button is chosen or the window is closed. A repeat grant lasts 2 hours or 40 screenshots and recording starts for the same proved window. The control transport limit is 1 MiB. PNG limits are 44 MiB per WebSocket message, 32 MiB decoded, and 4096 pixels per dimension. The recording watchdog runs every second. These are server policy limits.
 
 ## Illustrative TOML
 

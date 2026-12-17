@@ -238,6 +238,8 @@ class Application:
                 await self.release_task
             if self.recorder:
                 await self.recorder.close()
+            if self.consent:
+                await self.consent.aclose()
             await self.obs.close()
         finally:
             try:

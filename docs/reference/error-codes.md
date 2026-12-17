@@ -10,7 +10,7 @@ These codes classify the local candidate's tool outcomes. MCP protocol errors fr
 | `UNSUPPORTED_RPC` | Missing tested capability or setting. Check the OBS build and release compatibility. |
 | `TARGET_NOT_ALLOWED` | Target ID is absent from the allowlist. Use a registered target or ask the user to enroll it locally. |
 | `TARGET_CHANGED` | Target validation failed or its state changed. Use the fixed diagnostic fields below when present. |
-| `USER_DENIED` / `APPROVAL_TIMEOUT` | Local consent rejected, cancelled, unavailable, or expired. Inspect the target and make a new request when ready. |
+| `USER_DENIED` / `APPROVAL_TIMEOUT` | Local consent rejected, cancelled, unavailable, or the tool call ended before a choice. If the approval window is still open, choose there; the next matching request uses that choice. |
 | `STREAM_ACTIVE` | OBS stream or virtual camera is active. Keep output control in OBS. |
 | `RECORDING_NOT_OWNED` | The active recording has no confirmed owner through this session. Inspect it in OBS. |
 | `BUSY` | A different process controls OBS or operations conflict. Check the existing client's state first. |
