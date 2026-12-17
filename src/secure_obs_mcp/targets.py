@@ -4,6 +4,8 @@ import asyncio
 import ctypes
 from ctypes import wintypes
 import ntpath
+import socket
+import struct
 import time
 
 from secure_obs_mcp.config import Config, Target, WindowIdentity
@@ -35,10 +37,107 @@ def selected_window(selector: object, registered: WindowIdentity) -> WindowIdent
     return window
 
 
-def inspect_window(expected: WindowIdentity) -> dict:
+def _process_created(pid: int) -> str | None:
+    import win32api
+    import win32process
+    if type(pid) is not int or pid <= 0:
+        return None
+    try:
+        handle = win32api.OpenProcess(0x1000, False, pid)
+    except Exception:
+        return None
+    try:
+        return win32process.GetProcessTimes(handle)["CreationTime"].isoformat()
+    except Exception:
+        return None
+    finally:
+        handle.Close()
+
+
+def connected_peer_process(sock) -> tuple[int, str] | None:
+    """Identity of the loopback process on the other end of this connection."""
+    try:
+        local_ip, local_port = sock.getsockname()[:2]
+        remote_ip, remote_port = sock.getpeername()[:2]
+        if local_ip != "127.0.0.1" or remote_ip != "127.0.0.1":
+            return None
+        iphlp = ctypes.WinDLL("iphlpapi", use_last_error=True)
+        table = iphlp.GetExtendedTcpTable
+        table.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD), wintypes.BOOL,
+                          ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+        table.restype = ctypes.c_ulong
+        size = wintypes.DWORD(0)
+        table(None, ctypes.byref(size), False, 2, 5, 0)
+        if not size.value:
+            return None
+        buf = ctypes.create_string_buffer(size.value)
+        if table(buf, ctypes.byref(size), False, 2, 5, 0) != 0:
+            return None
+        count = struct.unpack_from("<I", buf)[0]
+        row_size = 24
+        local_addr = struct.unpack("<I", socket.inet_aton(remote_ip))[0]
+        remote_addr = struct.unpack("<I", socket.inet_aton(local_ip))[0]
+        local_be = socket.htons(remote_port)
+        remote_be = socket.htons(local_port)
+        owners = []
+        for index in range(count):
+            state, loc_addr, loc_port, rem_addr, rem_port, pid = struct.unpack_from(
+                "<IIIIII", buf, 4 + index * row_size)
+            if (state == 5 and loc_addr == local_addr and loc_port == local_be
+                    and rem_addr == remote_addr and rem_port == remote_be):
+                owners.append(pid)
+        if len(owners) != 1:
+            return None
+        created = _process_created(owners[0])
+        if created is None:
+            return None
+        return owners[0], created
+    except Exception:
+        return None
+
+
+def _read_window(hwnd, class_name: str, executable: str) -> dict:
     import win32api
     import win32gui
     import win32process
+    if not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd):
+        raise ObsError("TARGET_CHANGED", reason="WINDOW_NOT_VISIBLE")
+    if win32gui.GetClassName(hwnd) != class_name:
+        raise ObsError("TARGET_CHANGED", reason="WINDOW_IDENTITY_MISMATCH")
+    left, top, right, bottom = win32gui.GetClientRect(hwnd)
+    if right <= left or bottom <= top:
+        raise ObsError("TARGET_CHANGED", reason="WINDOW_NOT_VISIBLE")
+    cloaked = wintypes.DWORD()
+    dwm = ctypes.WinDLL("dwmapi", use_last_error=True)
+    dwm.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD,
+                                           ctypes.c_void_p, wintypes.DWORD]
+    dwm.DwmGetWindowAttribute.restype = ctypes.c_long
+    if dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)) != 0:
+        raise ObsError("TARGET_CHANGED", reason="WINDOW_UNVERIFIED")
+    if cloaked.value:
+        raise ObsError("TARGET_CHANGED", reason="WINDOW_NOT_VISIBLE")
+    _, pid = win32process.GetWindowThreadProcessId(hwnd)
+    handle = win32api.OpenProcess(0x1000, False, pid)
+    try:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        query = kernel.QueryFullProcessImageNameW
+        query.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                          ctypes.POINTER(wintypes.DWORD)]
+        query.restype = wintypes.BOOL
+        path = ctypes.create_unicode_buffer(32768)
+        length = wintypes.DWORD(len(path))
+        if not query(int(handle), 0, path, ctypes.byref(length)):
+            raise ObsError("TARGET_CHANGED", reason="WINDOW_UNVERIFIED")
+        if ntpath.normcase(path.value) != ntpath.normcase(executable):
+            raise ObsError("TARGET_CHANGED", reason="WINDOW_IDENTITY_MISMATCH")
+        created = win32process.GetProcessTimes(handle)["CreationTime"].isoformat()
+    finally:
+        handle.Close()
+    return {"hwnd": hwnd, "pid": pid, "created": created}
+
+
+def inspect_window(expected: WindowIdentity) -> dict:
+    import win32gui
     try:
         matches = []
         win32gui.EnumWindows(lambda hwnd, _: matches.append(hwnd)
@@ -48,42 +147,33 @@ def inspect_window(expected: WindowIdentity) -> dict:
         if len(matches) != 1:
             raise ObsError("TARGET_CHANGED", reason="WINDOW_AMBIGUOUS")
         hwnd = matches[0]
-        if not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd):
-            raise ObsError("TARGET_CHANGED", reason="WINDOW_NOT_VISIBLE")
         if win32gui.GetWindowText(hwnd) != expected.title:
             raise ObsError("TARGET_CHANGED", reason="WINDOW_TITLE_NOT_FOUND")
-        if win32gui.GetClassName(hwnd) != expected.class_name:
+        return _read_window(hwnd, expected.class_name, expected.executable)
+    except ObsError:
+        raise
+    except Exception:
+        raise ObsError("TARGET_CHANGED", reason="WINDOW_UNVERIFIED") from None
+
+
+def confirm_bound_window(bound: dict) -> dict:
+    """Re-check a window already proved for the unchanged OBS 33.0.3 selector.
+
+    That build keeps the capture HWND until the window is destroyed or the source
+    settings change. Title text is not part of this identity.
+    """
+    import win32gui
+    try:
+        hwnd = bound["hwnd"]
+        if not win32gui.IsWindow(hwnd):
+            raise ObsError("TARGET_CHANGED", reason="WINDOW_TITLE_NOT_FOUND")
+        identity = _read_window(hwnd, bound["class_name"], bound["executable"])
+        if identity["pid"] != bound["pid"] or identity["created"] != bound["created"]:
             raise ObsError("TARGET_CHANGED", reason="WINDOW_IDENTITY_MISMATCH")
-        left, top, right, bottom = win32gui.GetClientRect(hwnd)
-        if right <= left or bottom <= top:
-            raise ObsError("TARGET_CHANGED", reason="WINDOW_NOT_VISIBLE")
-        cloaked = wintypes.DWORD()
-        dwm = ctypes.WinDLL("dwmapi", use_last_error=True)
-        dwm.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD,
-                                             ctypes.c_void_p, wintypes.DWORD]
-        dwm.DwmGetWindowAttribute.restype = ctypes.c_long
-        if dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)) != 0:
+        title = win32gui.GetWindowText(hwnd)
+        if not isinstance(title, str) or not 1 <= len(title) <= 512:
             raise ObsError("TARGET_CHANGED", reason="WINDOW_UNVERIFIED")
-        if cloaked.value:
-            raise ObsError("TARGET_CHANGED", reason="WINDOW_NOT_VISIBLE")
-        _, pid = win32process.GetWindowThreadProcessId(hwnd)
-        handle = win32api.OpenProcess(0x1000, False, pid)
-        try:
-            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-            query = kernel.QueryFullProcessImageNameW
-            query.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
-                              ctypes.POINTER(wintypes.DWORD)]
-            query.restype = wintypes.BOOL
-            path = ctypes.create_unicode_buffer(32768)
-            length = wintypes.DWORD(len(path))
-            if not query(int(handle), 0, path, ctypes.byref(length)):
-                raise ObsError("TARGET_CHANGED", reason="WINDOW_UNVERIFIED")
-            if ntpath.normcase(path.value) != ntpath.normcase(expected.executable):
-                raise ObsError("TARGET_CHANGED", reason="WINDOW_IDENTITY_MISMATCH")
-            created = win32process.GetProcessTimes(handle)["CreationTime"].isoformat()
-        finally:
-            handle.Close()
-        return {"hwnd": hwnd, "pid": pid, "created": created}
+        return {**identity, "title": title}
     except ObsError:
         raise
     except Exception:
@@ -94,6 +184,27 @@ class Targets:
     def __init__(self, config: Config, obs: ObsClient):
         self.config = config
         self.obs = obs
+        # Proved capture identity for one OBS connection. Not returned or logged.
+        self._bindings: dict[str, dict] = {}
+        self._approval_titles: dict[str, str] = {}
+
+    def approval_title(self, target_id: str) -> str:
+        title = self._approval_titles.get(target_id)
+        if not isinstance(title, str) or not 1 <= len(title) <= 512:
+            raise ObsError("TARGET_CHANGED", reason="WINDOW_UNVERIFIED")
+        return title
+
+    def _raw_socket(self):
+        transport = getattr(self.obs.socket, "transport", None)
+        if transport is None:
+            return None
+        return transport.get_extra_info("socket")
+
+    async def _peer_process(self) -> tuple[int, str] | None:
+        sock = self._raw_socket()
+        if sock is None:
+            return None
+        return await asyncio.to_thread(connected_peer_process, sock)
 
     async def outputs(self, *, idle: bool = False) -> dict:
         stream = await self.obs.request("GetStreamStatus")
@@ -187,7 +298,32 @@ class Targets:
                 or type(cursor.get("transitionCursor")) not in (int, float)
                 or cursor["transitionCursor"] != 1.0):
             raise ObsError("TARGET_CHANGED", reason="TRANSITION_MISMATCH")
-        identity = await asyncio.to_thread(inspect_window, window)
+        # Follow the proved HWND only while the selector is unchanged and the same
+        # OBS process is still on the other end. A new selector means OBS reset the
+        # capture and must be resolved by exact title. Websocket reconnects do not.
+        binding = self._bindings.get(target.id)
+        peer = await self._peer_process()
+        same_process = binding is not None and binding["peer"] is not None and binding["peer"] == peer
+        same_connection = (binding is not None and binding["peer"] is None
+                           and binding["generation"] == self.obs.generation)
+        same_capture = (
+            not require_enrolled_title and binding is not None and (same_process or same_connection)
+            and binding["selector"] == selector and binding["class_name"] == window.class_name
+            and ntpath.normcase(binding["executable"]) == ntpath.normcase(window.executable))
+        if same_capture:
+            confirmed = await asyncio.to_thread(confirm_bound_window, binding)
+            identity = {"hwnd": binding["hwnd"], "pid": binding["pid"],
+                        "created": binding["created"]}
+            live_title = confirmed["title"]
+        else:
+            identity = await asyncio.to_thread(inspect_window, window)
+            live_title = window.title
+            if type(identity.get("pid")) is int and isinstance(identity.get("created"), str):
+                self._bindings[target.id] = {
+                    "selector": selector, "generation": self.obs.generation, "peer": peer,
+                    "hwnd": identity["hwnd"], "pid": identity["pid"], "created": identity["created"],
+                    "class_name": window.class_name, "executable": window.executable}
+        self._approval_titles[target.id] = live_title
         return {"generation": self.obs.generation, "target_id": target.id,
                 "program": program, "window": identity, "window_title": window.title,
                 "settings": effective}

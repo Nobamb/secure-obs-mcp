@@ -200,7 +200,7 @@ class Application:
                 if name == "obs_record_start":
                     await self.profile.verify()
                 token = await self.consent.request(name, arguments, state, label=target.label,
-                    destination=str(self.storage.root), window_title=state["window_title"],
+                    destination=str(self.storage.root), window_title=self.targets.approval_title(target.id),
                     timeout_seconds=max(0, self.tool_deadline.get() - time.monotonic())
                     if self.tool_deadline.get() is not None else 60,
                     seconds=arguments.get("duration_seconds", self.config.policy.max_record_seconds)

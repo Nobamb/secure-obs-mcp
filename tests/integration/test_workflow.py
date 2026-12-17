@@ -80,6 +80,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                 finalizing = root / "finalizing"
                 allow_save = root / "allow-save"
                 renamed_window = root / "renamed-window"
+                released_window = root / "released-window"
                 hold_approval = root / "hold-approval"
                 approval_open = root / "approval-open"
                 bootstrap = isolated_mutex_bootstrap() + textwrap.dedent(f"""
@@ -110,6 +111,12 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                             raise ObsError('TARGET_CHANGED', reason='WINDOW_TITLE_NOT_FOUND')
                         hwnd = 3 if expected.title == 'private-replacement' else 1
                         return {{'hwnd': hwnd, 'pid': 2, 'created': 'synthetic'}}
+                    def synthetic_confirm(bound):
+                        if Path({str(released_window)!r}).exists():
+                            raise ObsError('TARGET_CHANGED', reason='WINDOW_TITLE_NOT_FOUND')
+                        if (bound.get('hwnd'), bound.get('pid'), bound.get('created')) != (1, 2, 'synthetic'):
+                            raise ObsError('TARGET_CHANGED', reason='WINDOW_IDENTITY_MISMATCH')
+                        return {{'hwnd': 1, 'pid': 2, 'created': 'synthetic', 'title': 'live-title'}}
                     finalize_mkv = Storage.finalize_mkv
                     async def wait_for_save(self, path, before):
                         if Path(path).name == 'synthetic-1.mkv':
@@ -121,6 +128,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     transport.open_loopback = dial
                     application.read_password = lambda: 'synthetic-password'
                     targets.inspect_window = synthetic_window
+                    targets.confirm_bound_window = synthetic_confirm
                     Consent.request = synthetic_approval
                     Storage.finalize_mkv = wait_for_save
                     run()
@@ -202,29 +210,31 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(denied["code"], "INVALID_ARGUMENT")
                     self.assertFalse(list((root / "screenshots").iterdir()))
                     renamed_window.touch()
-                    for identifier, reason in ((8, "SCENE_COLLECTION_MISMATCH"), (9, "WINDOW_TITLE_NOT_FOUND")):
-                        status = await rpc(process, identifier + 60, "tools/call",
-                                           {"name": "obs_status", "arguments": {}})
-                        self.assertFalse(status["isError"])
-                        readiness = status["structuredContent"]
-                        self.assertEqual(readiness, json.loads(status["content"][0]["text"]))
-                        self.assertTrue(readiness["connected"])
-                        self.assertFalse(readiness["policy_ready"])
-                        self.assertEqual((readiness["setup_code"], readiness["setup_reason"]),
-                                         ("TARGET_CHANGED", reason))
-                        diagnostic = await rpc(process, identifier, "tools/call",
-                                               {"name": "obs_record_start", "arguments": {"target_id": "test"}})
-                        self.assertTrue(diagnostic["isError"])
-                        public = diagnostic["structuredContent"]
-                        self.assertEqual(public, json.loads(diagnostic["content"][0]["text"]))
-                        self.assertEqual((public["ok"], public["code"], public["reason"]),
-                                         (False, "TARGET_CHANGED", reason))
-                        self.assertEqual(public["message"], readiness["setup_message"])
-                        peer.responses["GetSceneCollectionList"] = registered_collection
+                    status = await rpc(process, 68, "tools/call", {"name": "obs_status", "arguments": {}})
+                    self.assertFalse(status["isError"])
+                    mismatch = status["structuredContent"]
+                    self.assertEqual(mismatch["setup_reason"], "SCENE_COLLECTION_MISMATCH")
+                    blocked = await rpc(process, 8, "tools/call",
+                                        {"name": "obs_record_start", "arguments": {"target_id": "test"}})
+                    self.assertEqual(blocked["structuredContent"]["reason"], "SCENE_COLLECTION_MISMATCH")
+                    peer.responses["GetSceneCollectionList"] = registered_collection
+                    followed = await call(process, 69, "obs_status", {})
+                    self.assertTrue(followed["policy_ready"], followed)
+                    self.assertNotIn("setup_code", followed)
+                    self.assertNotIn("live-title", json.dumps(followed))
+                    released_window.touch()
+                    lost = await call(process, 64, "obs_status", {})
+                    self.assertEqual((lost["setup_code"], lost["setup_reason"]),
+                                     ("TARGET_CHANGED", "WINDOW_TITLE_NOT_FOUND"))
+                    denied = await call(process, 9, "obs_record_start", {"target_id": "test"})
+                    self.assertEqual((denied["ok"], denied["code"], denied["reason"]),
+                                     (False, "TARGET_CHANGED", "WINDOW_TITLE_NOT_FOUND"))
+                    self.assertEqual(denied["message"], lost["setup_message"])
                     selected = await call(process, 63, "obs_select_target", {"target_id": "test"})
                     self.assertEqual(selected["reason"], "WINDOW_TITLE_NOT_FOUND")
                     self.assertNotIn("SetCurrentProgramScene", [request for request, _ in peer.calls])
                     self.assertNotIn("StartRecord", [request for request, _ in peer.calls])
+                    released_window.unlink()
                     settings = peer.responses["GetInputSettings"]["inputSettings"]
                     settings["window"] = "private-renamed <DX12>:TestClass:test.exe"
                     self.assertTrue((await call(process, 70, "obs_status", {}))["policy_ready"])
@@ -302,7 +312,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                 output = "".join(messages) + stderr + audit
                 for secret in ("synthetic-password", "C:\\Synthetic", str(root), "imageData", "base64,",
                                "TestClass", "Test Window", "Test Scene", "private-collection",
-                               "private-renamed", "private-replacement"):
+                               "private-renamed", "private-replacement", "live-title"):
                     self.assertNotIn(secret, output)
                 self.assertEqual(sum(r == "GetSourceScreenshot" for r, _ in peer.calls), 1)
                 self.assertEqual([x["eventSubscriptions"] for x in peer.identifies].count(0), 1)

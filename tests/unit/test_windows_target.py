@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from secure_obs_mcp.config import WindowIdentity
 from secure_obs_mcp.errors import ObsError
-from secure_obs_mcp.targets import inspect_window
+from secure_obs_mcp.targets import confirm_bound_window, inspect_window
 
 
 class WindowsTargetTests(unittest.TestCase):
@@ -45,7 +45,22 @@ class WindowsTargetTests(unittest.TestCase):
             self.assertEqual(renamed.exception.result()["reason"], "WINDOW_TITLE_NOT_FOUND")
             self.assertEqual(inspect_window(identity.model_copy(update={"title": title + " changed"})),
                              snapshot)
+            bound = {"hwnd": snapshot["hwnd"], "pid": snapshot["pid"], "created": snapshot["created"],
+                     "class_name": "Static", "executable": sys._base_executable}
+            followed = confirm_bound_window(bound)
+            self.assertEqual(followed["title"], title + " changed")
+            self.assertEqual({key: followed[key] for key in ("hwnd", "pid", "created")}, snapshot)
+            replaced = dict(bound, pid=snapshot["pid"] + 1)
+            with self.assertRaises(ObsError) as mismatch:
+                confirm_bound_window(replaced)
+            self.assertEqual(mismatch.exception.result()["reason"], "WINDOW_IDENTITY_MISMATCH")
+            win32gui.DestroyWindow(first)
+            first = None
+            with self.assertRaises(ObsError) as gone:
+                confirm_bound_window(bound)
+            self.assertEqual(gone.exception.result()["reason"], "WINDOW_TITLE_NOT_FOUND")
         finally:
             if second:
                 win32gui.DestroyWindow(second)
-            win32gui.DestroyWindow(first)
+            if first:
+                win32gui.DestroyWindow(first)

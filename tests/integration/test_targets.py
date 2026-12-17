@@ -121,3 +121,61 @@ class TargetTests(unittest.IsolatedAsyncioTestCase):
                                              for r, _ in peer.calls))
                     finally:
                         await client.close()
+
+    async def test_title_change_keeps_proved_window_and_lost_window_does_not_T19_T24(self):
+        async with FakeObs() as peer:
+            config = enrolled_config()
+            target_responses(peer)
+            client = ObsClient(RpcPolicy(config), lambda: peer.password)
+            seen = {"inspect": 0, "confirm": 0}
+            released = {"value": False}
+
+            def inspect(expected):
+                seen["inspect"] += 1
+                if expected.title == "Replacement":
+                    return {"hwnd": 9, "pid": 4, "created": "other"}
+                if seen["inspect"] > 1:
+                    raise ObsError("TARGET_CHANGED", reason="WINDOW_TITLE_NOT_FOUND")
+                return {"hwnd": 7, "pid": 8, "created": "created-a"}
+
+            def confirm(bound):
+                seen["confirm"] += 1
+                if released["value"] or bound["hwnd"] != 7 or bound["pid"] != 8:
+                    raise ObsError("TARGET_CHANGED", reason="WINDOW_TITLE_NOT_FOUND")
+                self.assertEqual(bound["class_name"], "TestClass")
+                self.assertEqual(bound["created"], "created-a")
+                return {"hwnd": 7, "pid": 8, "created": "created-a", "title": "Synthetic - Mine"}
+
+            with (
+                patch("secure_obs_mcp.obs_client.open_loopback", peer.dial),
+                patch("secure_obs_mcp.targets.inspect_window", inspect),
+                patch("secure_obs_mcp.targets.confirm_bound_window", confirm),
+            ):
+                try:
+                    await client.connect()
+                    targets = Targets(config, client)
+                    first = await targets.verify(config.targets[0])
+                    self.assertEqual(targets.approval_title("test"), "Synthetic")
+                    second = await targets.verify(config.targets[0])
+                    self.assertEqual(second, first)
+                    self.assertEqual(targets.approval_title("test"), "Synthetic - Mine")
+                    self.assertNotIn("Mine", str(second))
+                    self.assertEqual(seen, {"inspect": 1, "confirm": 1})
+                    released["value"] = True
+                    with self.assertRaises(ObsError) as lost:
+                        await targets.verify(config.targets[0])
+                    self.assertEqual(lost.exception.result()["reason"], "WINDOW_TITLE_NOT_FOUND")
+                    self.assertEqual(seen["inspect"], 1)
+                    released["value"] = False
+                    restored = await targets.verify(config.targets[0])
+                    self.assertEqual(restored, first)
+                    settings = peer.responses["GetInputSettings"]["inputSettings"]
+                    settings["window"] = "Replacement:TestClass:test.exe"
+                    replaced = await targets.verify(config.targets[0])
+                    self.assertEqual(replaced["window"], {"hwnd": 9, "pid": 4, "created": "other"})
+                    self.assertNotEqual(replaced, first)
+                    self.assertEqual(seen["inspect"], 2)
+                    self.assertFalse(any(name in {"GetSourceScreenshot", "StartRecord", "SetCurrentProgramScene"}
+                                         for name, _ in peer.calls))
+                finally:
+                    await client.close()
