@@ -134,8 +134,9 @@ class RecorderTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.Future()
 
             process.communicate = AsyncMock(side_effect=wait_for_cancel)
+            consent = Consent()
             with patch("secure_obs_mcp.consent.asyncio.create_subprocess_exec", return_value=process):
-                pending = asyncio.create_task(Consent().request("obs_screenshot", {"target_id": "test"},
+                pending = asyncio.create_task(consent.request("obs_screenshot", {"target_id": "test"},
                     state, label="Synthetic", destination="synthetic-local-root"))
                 try:
                     await asyncio.wait_for(opened.wait(), 1)
@@ -143,10 +144,12 @@ class RecorderTests(unittest.IsolatedAsyncioTestCase):
                     await recorder.tick()
                     await asyncio.sleep(0.05)
                     self.assertEqual(recorder.status(started["session_id"])["end_reason"], "TIME_LIMIT")
+                    process.kill.assert_not_called()
                 finally:
                     pending.cancel()
                     with self.assertRaises(asyncio.CancelledError):
                         await pending
+                    await consent.aclose()
             process.kill.assert_called_once()
             process.wait.assert_awaited_once()
             self.assertFalse(any(r == "GetSourceScreenshot" for r, _ in peer.calls))

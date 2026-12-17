@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 import unittest
@@ -71,3 +72,63 @@ class ApprovalProcessTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(denied.exception.code, "USER_DENIED")
                 self.assertEqual(spawn.call_args.args[1:], ("-I", "-m", "secure_obs_mcp.approval_ui"))
                 self.assertNotIn("private-destination", spawn.call_args.args)
+
+    async def test_window_stays_open_and_repeat_grant_is_limited_T05_T23(self):
+        state = {"target_id": "synthetic", "window": {"hwnd": 4, "pid": 8, "created": "born"}}
+        args = {"target_id": "synthetic", "duration_seconds": 5}
+        opened = asyncio.Event()
+        release = asyncio.Event()
+
+        async def wait_for_release(payload):
+            opened.set()
+            await release.wait()
+            return b"APPROVED\n", None
+
+        process = Mock(returncode=None, wait=AsyncMock(), communicate=AsyncMock(side_effect=wait_for_release))
+        consent = Consent()
+        with patch("secure_obs_mcp.consent.asyncio.create_subprocess_exec", return_value=process):
+            pending = asyncio.create_task(consent.request(
+                "obs_record_start", args, state, label="Synthetic", destination="private-destination"))
+            await asyncio.wait_for(opened.wait(), 1)
+            pending.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await pending
+            process.kill.assert_not_called()
+            process.returncode = 0
+            release.set()
+            await asyncio.wait_for(consent._dialog, 1)
+            held = await consent.request(
+                "obs_record_start", args, state, label="Synthetic", destination="private-destination")
+            held.consume("obs_record_start", args, state)
+            self.assertEqual(process.communicate.await_count, 1)
+            payload = json.loads(process.communicate.await_args.args[0])
+            self.assertTrue(payload["repeat"])
+            self.assertIn("stays open until you choose", payload["text"])
+            self.assertNotIn("expires within", payload["text"])
+
+        session = Mock(returncode=0, communicate=AsyncMock(return_value=(b"SESSION\n", None)))
+        other = {"target_id": "synthetic", "window": {"hwnd": 9, "pid": 8, "created": "born"}}
+        with patch("secure_obs_mcp.consent.asyncio.create_subprocess_exec", return_value=session) as spawn:
+            consent = Consent()
+            first = await consent.request(
+                "obs_record_start", args, state, label="Synthetic", destination="private-destination")
+            first.consume("obs_record_start", args, state)
+            follow = await consent.request("obs_screenshot", {"target_id": "synthetic"}, state,
+                                           label="Synthetic", destination="private-destination")
+            follow.consume("obs_screenshot", {"target_id": "synthetic"}, state)
+            self.assertEqual(spawn.call_count, 1)
+            await consent.request("obs_select_target", {"target_id": "synthetic"}, state,
+                                  label="Synthetic", destination="private-destination")
+            self.assertEqual(spawn.call_count, 2)
+            self.assertFalse(json.loads(session.communicate.await_args.args[0])["repeat"])
+            await consent.request("obs_record_start", args, other, label="Synthetic",
+                                  destination="private-destination")
+            self.assertEqual(spawn.call_count, 3)
+        with patch("secure_obs_mcp.consent.REPEAT_USES", 1), patch(
+                "secure_obs_mcp.consent.asyncio.create_subprocess_exec", return_value=session) as limited:
+            consent = Consent()
+            await consent.request("obs_record_start", args, state, label="Synthetic",
+                                  destination="private-destination")
+            await consent.request("obs_screenshot", {"target_id": "synthetic"}, state,
+                                  label="Synthetic", destination="private-destination")
+            self.assertEqual(limited.call_count, 2)
